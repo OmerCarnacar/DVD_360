@@ -321,9 +321,15 @@ public sealed class RescueEngine
     private void BypassCache(long lba)
     {
         if (!_options.BypassDriveCache || Map.Count < 2) return;
-        long far = (lba + Map.Count / 2) % Map.Count;
+        // a sector we already read well, far away: reading a damaged one here would cost a full timeout per retry
+        long far = Map.FindNext((lba + Map.Count / 2) % Map.Count, SectorState.Ok);
+        if (far < 0) far = Map.FindNext(0, SectorState.Ok);
+        if (far < 0 || Math.Abs(far - lba) < Math.Min(1000, Map.Count / 4)) return;
         _scratch ??= new byte[Info.SectorSize];
-        _device.Read(far, 1, _scratch); // result does not matter
+        uint timeout = _device.ReadTimeoutSeconds;
+        _device.ReadTimeoutSeconds = Math.Min(timeout, 3);
+        try { _device.Read(far, 1, _scratch); } // result does not matter
+        finally { _device.ReadTimeoutSeconds = timeout; }
     }
 
     /// <summary>

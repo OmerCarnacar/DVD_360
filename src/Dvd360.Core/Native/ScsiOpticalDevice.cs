@@ -17,6 +17,11 @@ public sealed unsafe class ScsiOpticalDevice : ISectorDevice
 
     private readonly SafeFileHandle _handle;
     private byte* _buffer;
+    /// <summary>
+    /// One command at a time, and never while the device is being closed: a preview may still be reading on a
+    /// worker thread when the disc is ejected or the window closes, and the native buffer must not be freed under it.
+    /// </summary>
+    private readonly object _io = new();
 
     public DiscInfo Info { get; private set; } = new();
     public int MaxSectorsPerRead => Info.IsCd ? 26 : 32; // stays under 64 KiB, which every USB bridge accepts
@@ -163,6 +168,15 @@ public sealed unsafe class ScsiOpticalDevice : ISectorDevice
 
     public ReadOutcome Read(long lba, int count, Span<byte> destination)
     {
+        lock (_io)
+        {
+            if (_buffer == null) return ReadOutcome.NoMedia; // already closed
+            return ReadLocked(lba, count, destination);
+        }
+    }
+
+    private ReadOutcome ReadLocked(long lba, int count, Span<byte> destination)
+    {
         int len = count * Info.SectorSize;
         if (count <= 0 || len > BufferSize || destination.Length < len) throw new ArgumentOutOfRangeException(nameof(count));
         byte[] cdb = Info.IsCd ? ReadCdCdb(lba, count) : Read12Cdb(lba, count);
@@ -237,6 +251,15 @@ public sealed unsafe class ScsiOpticalDevice : ISectorDevice
 
     private ScsiResult Exec(ReadOnlySpan<byte> cdb, int dataLength, out int transferred, uint timeoutSeconds = 10)
     {
+        lock (_io)
+        {
+            if (_buffer == null) { transferred = 0; return new ScsiResult(false, 21, 0, 0, 0, 0); } // closed: "not ready"
+            return ExecLocked(cdb, dataLength, out transferred, timeoutSeconds);
+        }
+    }
+
+    private ScsiResult ExecLocked(ReadOnlySpan<byte> cdb, int dataLength, out int transferred, uint timeoutSeconds)
+    {
         var s = new SptdWithSense();
         s.Sptd.Length = (ushort)sizeof(ScsiPassThroughDirect);
         s.Sptd.CdbLength = (byte)cdb.Length;
@@ -271,11 +294,14 @@ public sealed unsafe class ScsiOpticalDevice : ISectorDevice
 
     public void Dispose()
     {
-        _handle.Dispose();
-        if (_buffer != null)
+        lock (_io) // waits for a read in progress (at most its timeout) instead of pulling memory from under it
         {
-            NativeMemory.AlignedFree(_buffer);
-            _buffer = null;
+            _handle.Dispose();
+            if (_buffer != null)
+            {
+                NativeMemory.AlignedFree(_buffer);
+                _buffer = null;
+            }
         }
     }
 

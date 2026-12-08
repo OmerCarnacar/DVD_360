@@ -6,23 +6,32 @@ namespace Dvd360.App;
 
 public partial class App : Application
 {
+    private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DVD360", "error.log");
+
     protected override void OnStartup(StartupEventArgs e)
     {
         DispatcherUnhandledException += OnUnhandled;
+        // errors outside the UI thread (background tasks, finalizers) must leave a trace too
+        AppDomain.CurrentDomain.UnhandledException += (_, a) => Log("Unhandled (domain)", a.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, a) => { Log("Unobserved task", a.Exception); a.SetObserved(); };
         if (AppSettings.IsPortable)
             Dvd360.Core.Video.VideoConverter.ToolsFolderOverride = Path.Combine(AppContext.BaseDirectory, "ffmpeg");
         base.OnStartup(e);
     }
 
-    private static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
+    internal static void Log(string what, Exception? ex)
     {
         try
         {
-            string log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DVD360", "error.log");
-            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
-            File.AppendAllText(log, $"{DateTime.Now:u}\n{e.Exception}\n\n");
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            File.AppendAllText(LogPath, $"{DateTime.Now:u} {what}\n{ex}\n\n");
         }
         catch { }
+    }
+
+    private static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log("Unhandled (UI)", e.Exception);
         MessageBox.Show(e.Exception.Message, "DVD 360", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }

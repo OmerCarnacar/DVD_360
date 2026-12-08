@@ -707,7 +707,6 @@ public partial class MainWindow : Window
             return;
         }
         ContentEmpty.Visibility = Visibility.Collapsed;
-        ShowWritten(fs);
         var root = new FileNode(fs.Root, fs.Source.KnowsDamage);
         _rootNode = root;
         foreach (var n in root.SelfAndDescendants())
@@ -726,6 +725,7 @@ public partial class MainWindow : Window
         int dirs = fs.Root.Descendants().Count(d => d.IsDirectory);
         ContentSummary.Text = $"{fs.VolumeId}  •  " + Loc.T("Files", files.Count, dirs, FormatBytes(files.Sum(f => f.DataSize)))
             + (fs.Source.KnowsDamage && files.Any(f => f.BadSectors > 0) ? Loc.T("DamagedFiles", files.Count(f => f.BadSectors > 0)) : "");
+        ShowWritten(fs); // after the summary text, which it appends to
     }
 
     private void LoadImage(string path)
@@ -1601,6 +1601,7 @@ public partial class MainWindow : Window
         var info = _disc;
         string? image = null;
         string summary;
+        bool stopped = false; // the user pressed Stop: no eject, no sleep / shutdown
         try
         {
             AddLog(Loc.T("OneClickStep", 1, Loc.T("TabRescue")));
@@ -1627,6 +1628,7 @@ public partial class MainWindow : Window
                     Tabs.SelectedIndex = 2;
                     var res = await ConvertVideosAsync(Path.Combine(baseDir, Loc.T("VideosFolder")));
                     videos = res.Done;
+                    stopped = res.Cancelled;
                 }
             }
             if (_image != null && AudioTracks.Find(_image.Info).Count > 0)
@@ -1645,6 +1647,7 @@ public partial class MainWindow : Window
             _quiet = false;
             OneClickButton.IsEnabled = true;
         }
+        if (stopped) { AddLog(Loc.T("Stopped") + " " + summary); return; }
         await FinishedAsync(Loc.T("RescueDoneTitle"), summary, discJob: true);
     }
 

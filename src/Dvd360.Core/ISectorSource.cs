@@ -27,9 +27,16 @@ public sealed class LiveDiscSource(ISectorDevice device) : ISectorSource
     public bool IsRawCd => device.Info.IsCd;
     public bool KnowsDamage => false;
 
+    private readonly object _gate = new();
+
     private byte[]? Get(long lba)
     {
         if (lba < 0 || lba >= SectorCount) return null;
+        lock (_gate) return GetLocked(lba);
+    }
+
+    private byte[]? GetLocked(long lba)
+    {
         if (_cache.TryGetValue(lba, out var hit)) return hit;
         var buf = new byte[device.Info.SectorSize];
         byte[]? result = null;

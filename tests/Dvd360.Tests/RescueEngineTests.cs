@@ -595,3 +595,108 @@ public sealed class AudioTrackEntryTests : IDisposable
         Assert.Equal(10 * 2352, BitConverter.ToInt32(part.ToArray(), 40)); // WAV header says the true length
     }
 }
+
+public sealed class ConcurrencyAndBypassTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "dvd360-cc-" + Guid.NewGuid().ToString("N"));
+    public ConcurrencyAndBypassTests() => Directory.CreateDirectory(_dir);
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    [Fact]
+    public void Several_threads_reading_one_image_get_correct_data()
+    {
+        // e.g. a preview, an extraction and a video conversion at the same time
+        string src = Path.Combine(_dir, "src");
+        Directory.CreateDirectory(src);
+        var a = new byte[2048 * 300 + 77]; new Random(1).NextBytes(a);
+        var b = new byte[2048 * 250 + 5]; new Random(2).NextBytes(b);
+        File.WriteAllBytes(Path.Combine(src, "a.bin"), a);
+        File.WriteAllBytes(Path.Combine(src, "b.bin"), b);
+        string iso = Path.Combine(_dir, "cc.iso");
+        Dvd360.Core.Iso9660.IsoBuilder.Write(Dvd360.Core.Iso9660.BuildNode.FromFolder(src), "CC", iso);
+        using var img = DiscImage.Open(iso);
+        var fs = Dvd360.Core.Iso9660.IsoFileSystem.TryOpen(img, out _)!;
+        var fa = fs.Files.Single(f => f.Name == "a.bin");
+        var fb = fs.Files.Single(f => f.Name == "b.bin");
+
+        var results = new byte[8][];
+        Parallel.For(0, 8, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+        {
+            var ms = new MemoryStream();
+            fs.CopyFile(i % 2 == 0 ? fa : fb, ms);
+            results[i] = ms.ToArray();
+        });
+        for (int i = 0; i < 8; i++) Assert.Equal(i % 2 == 0 ? a : b, results[i]);
+    }
+
+    [Fact]
+    public async Task Cache_bypass_never_reads_a_damaged_sector()
+    {
+        var dev = new FakeDevice(4000, new Dictionary<long, int> { [300] = 3 });
+        for (long l = 2300; l < 2400; l++) dev.Dead.Add(l); // right where "half the disc away" would land
+        var engine = new RescueEngine(dev, Path.Combine(_dir, "bp.iso"), new RescueOptions { Retries = 6 });
+        await engine.RunAsync(CancellationToken.None);
+
+        Assert.Equal(SectorState.Ok, engine.Map[300]);
+        // Pass 1 reads sector 300 inside a block that starts at 288, so the first reads *of* 300 are its own four
+        // single-sector tries in pass 3 (3 failures, then success); between them only the bypass reads happen.
+        // (Later reads of 300 are bypass reads made for the damaged sectors — 300 is their good far-away sector.)
+        var reads = dev.ReadLbas;
+        var tries = Enumerable.Range(0, reads.Count).Where(i => reads[i] == 300).Take(4).ToList();
+        Assert.Equal(4, tries.Count);
+        var between = reads.GetRange(tries[0] + 1, tries[3] - tries[0] - 1).Where(l => l != 300).ToList();
+        Assert.NotEmpty(between);                                 // it did read somewhere else between tries
+        Assert.DoesNotContain(between, l => l >= 2300 && l < 2400); // ...but never in the damaged area
+    }
+}
+
+public sealed class RealDriveTests
+{
+    /// <summary>
+    /// Only runs on a PC with a disc in the drive named by DVD360_DRIVE (e.g. "E"): closes the device while another
+    /// thread keeps reading, which used to free the native buffer under the reader and crash the process.
+    /// </summary>
+    [Fact]
+    public async Task Closing_the_drive_while_reading_does_not_crash()
+    {
+        string? letter = Environment.GetEnvironmentVariable("DVD360_DRIVE");
+        if (string.IsNullOrEmpty(letter) || !OperatingSystem.IsWindows()) return;
+        if (!Dvd360.Core.Native.ScsiOpticalDevice.ListDrives().Contains(letter.TrimEnd(':').ToUpperInvariant())) return; // drive not attached
+        var dev = Dvd360.Core.Native.ScsiOpticalDevice.Open(letter);
+        var buf = new byte[dev.Info.SectorSize * 16];
+        int reads = 0, afterClose = 0;
+        var reader = Task.Run(() =>
+        {
+            for (long lba = 0; lba < 20_000; lba += 16)
+            {
+                var r = dev.Read(lba, 16, buf);
+                reads++;
+                if (r == ReadOutcome.NoMedia) { afterClose++; if (afterClose > 3) break; }
+            }
+        });
+        await Task.Delay(300);
+        dev.Dispose();              // while the reader is busy
+        await reader;               // must finish without an access violation
+        Assert.True(reads > 0);
+        Assert.True(afterClose > 0, "reads after closing should report NoMedia");
+    }
+}
+
+public sealed class AgeTextTests
+{
+    [Fact]
+    public void Age_reads_naturally()
+    {
+        bool tr = CoreText.Turkish;
+        try
+        {
+            CoreText.Turkish = true;
+            var now = new DateTime(2026, 11, 25, 12, 0, 0);
+            Assert.Equal("19 yıl 7 ay önce • 7.164 gün", CoreText.Age(new DateTime(2007, 4, 15, 14, 39, 0), now).Replace(",", "."));
+            Assert.Equal("13 gün önce", CoreText.Age(new DateTime(2026, 11, 12), now));
+            Assert.Equal("bugün", CoreText.Age(new DateTime(2026, 11, 25, 8, 0, 0), now));
+            Assert.Equal("2 ay önce • 61 gün", CoreText.Age(new DateTime(2026, 9, 25), now));
+        }
+        finally { CoreText.Turkish = tr; }
+    }
+}

@@ -7,6 +7,8 @@ public sealed class DiscImage : ISectorSource, IDisposable
 {
     private readonly FileStream _fs;
     private readonly byte[] _raw;
+    /// <summary>A preview, an extraction and a video conversion can read the same image at once: one seek+read at a time.</summary>
+    private readonly object _gate = new();
 
     private DiscImage(string path, int sectorSize, SectorMap? map, DiscInfo? info)
     {
@@ -65,19 +67,28 @@ public sealed class DiscImage : ISectorSource, IDisposable
 
     public SectorState StateOf(long lba) => Map == null ? SectorState.Ok : lba < Map.Count ? Map[lba] : SectorState.Untried;
 
+    /// <summary>Returns a copy of the raw sector (safe to keep while other threads read).</summary>
     public ReadOnlySpan<byte> ReadRaw(long lba)
     {
-        _fs.Position = lba * SectorSize;
-        _fs.ReadExactly(_raw);
-        return _raw;
+        lock (_gate)
+        {
+            _fs.Position = lba * SectorSize;
+            _fs.ReadExactly(_raw);
+            return _raw.ToArray();
+        }
     }
 
     /// <summary>Copies the user data of a sector (2048 bytes, or 2324 for Mode 2 Form 2) into <paramref name="dest"/>.</summary>
     public (int Length, SectorKind Kind, bool Good) ReadUserData(long lba, Span<byte> dest, SectorKind expected = SectorKind.Unknown)
     {
         if (lba < 0 || lba >= SectorCount || !IsGood(lba)) return SectorData.Extract(default, IsRawCd, dest, expected);
-        return SectorData.Extract(ReadRaw(lba), IsRawCd, dest, expected);
+        lock (_gate)
+        {
+            _fs.Position = lba * SectorSize;
+            _fs.ReadExactly(_raw);
+            return SectorData.Extract(_raw, IsRawCd, dest, expected);
+        }
     }
 
-    public void Dispose() => _fs.Dispose();
+    public void Dispose() { lock (_gate) _fs.Dispose(); }
 }

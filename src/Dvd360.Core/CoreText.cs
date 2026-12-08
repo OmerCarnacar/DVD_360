@@ -19,6 +19,7 @@ public static class CoreText
             : months > 0 ? L($"{months} ay", $"{months} months")
             : days == 0 ? L("bugün", "today") : L($"{days} gün", $"{days} days");
         if (days == 0) return span;
+        if (years == 0 && months == 0) return L($"{days:N0} gün önce", $"{days:N0} days ago"); // no need to say it twice
         return L($"{span} önce • {days:N0} gün", $"{span} ago • {days:N0} days");
     }
 }
