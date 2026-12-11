@@ -605,6 +605,9 @@
                                     <TextBlock x:Name="AboutVersion" Style="{StaticResource Muted}"/>
                                     <TextBlock Text="{Binding [AboutText], Source={x:Static local:Loc.I}}" Margin="0,6"/>
                                     <TextBlock>
+                                        <Hyperlink NavigateUri="https://omercarnacar.github.io/DVD_360/" RequestNavigate="Link_RequestNavigate" Foreground="{StaticResource AccentHover}">omercarnacar.github.io/DVD_360</Hyperlink>
+                                    </TextBlock>
+                                    <TextBlock Margin="0,4,0,0">
                                         <Hyperlink NavigateUri="https://github.com/OmerCarnacar/DVD_360" RequestNavigate="Link_RequestNavigate" Foreground="{StaticResource AccentHover}">github.com/OmerCarnacar/DVD_360</Hyperlink>
                                     </TextBlock>
                                 </StackPanel>
