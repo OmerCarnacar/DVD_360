@@ -10,6 +10,7 @@
 
 [![İndir / Download](https://img.shields.io/github/v/release/OmerCarnacar/DVD_360?label=%C4%B0ndir%20%2F%20Download&style=for-the-badge)](https://github.com/OmerCarnacar/DVD_360/releases/latest)
 [![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-green?style=for-the-badge)](LICENSE)
+[![Web sitesi](https://img.shields.io/badge/Web%20sitesi-omercarnacar.github.io%2FDVD__360-3b82f6?style=for-the-badge)](https://omercarnacar.github.io/DVD_360/)
 
 ![Kurtarma ekranı: disk, dolu (yeşil), hatalı (kırmızı) ve henüz okunmamış (gümüş) bölgeleri gerçek konumlarında gösteriyor](docs/screenshots/01-kurtarma.png)
 

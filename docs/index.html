@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DVD 360 — Çizik CD / DVD kurtarma</title>
+<meta name="description" content="Ücretsiz ve açık kaynak Windows uygulaması: çizik CD, DVD ve Blu-ray disklerden sektör sektör veri kurtarır, ISO kalıbı yapar, videoları MP4'e çevirir.">
+<meta property="og:title" content="DVD 360 — Çizik CD / DVD kurtarma">
+<meta property="og:description" content="Çizik disklerden sektör sektör veri kurtarma. Ücretsiz, açık kaynak, kurulum gerektirmez.">
+<meta property="og:image" content="https://raw.githubusercontent.com/OmerCarnacar/DVD_360/main/docs/screenshots/01-kurtarma.png">
+<meta name="theme-color" content="#0e131d">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#0b1019; --bg2:#0e131d; --card:#141b28; --card2:#192235; --line:#232c3e; --text:#e8ecf4; --muted:#93a0b6;
+  --accent:#3b82f6; --accent2:#5ec8ff; --ok:#2ed573; --err:#ff4d5e; --amber:#f59e0b; --pink:#ec4899; --violet:#8b5cf6;
+  --radius:16px; --max:1140px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--accent2);text-decoration:none}
+a:hover{text-decoration:underline}
+img{max-width:100%;display:block}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 20px}
+.muted{color:var(--muted)}
+
+/* nav */
+header.nav{position:sticky;top:0;z-index:20;background:rgba(11,16,25,.82);backdrop-filter:blur(14px);border-bottom:1px solid rgba(35,44,62,.7)}
+.nav .wrap{display:flex;align-items:center;gap:22px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;color:var(--text)}
+.brand img{width:30px;height:30px}
+.nav nav{display:flex;gap:20px;margin-left:auto}
+.nav nav a{color:var(--muted);font-size:15px}
+.nav nav a:hover{color:var(--text);text-decoration:none}
+.lang{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:6px 12px;font:600 13px inherit;cursor:pointer}
+.lang:hover{border-color:var(--accent)}
+
+/* hero */
+.hero{position:relative;padding:72px 0 56px;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:-30% -10% auto auto;width:780px;height:780px;background:radial-gradient(closest-side,rgba(59,130,246,.22),transparent 70%);pointer-events:none}
+.hero::after{content:"";position:absolute;inset:auto auto -40% -15%;width:700px;height:700px;background:radial-gradient(closest-side,rgba(46,213,115,.14),transparent 70%);pointer-events:none}
+.hero .wrap{position:relative;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
+.hero .wrap.full{display:block;margin-top:34px}
+.grid>*,.steps>*,.shots>*,.strip>*{min-width:0}
+h1,h2,h3{overflow-wrap:break-word}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:rgba(20,27,40,.8);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--muted)}
+.pill b{color:var(--ok);font-weight:600}
+h1{font-size:clamp(36px,5vw,60px);line-height:1.08;margin:18px 0 16px;letter-spacing:-.02em}
+h1 .grad{background:linear-gradient(100deg,var(--accent2),var(--ok));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:19px;color:#c4cddc;max-width:560px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 14px}
+.btn{display:inline-flex;align-items:center;gap:10px;border-radius:12px;padding:13px 22px;font-weight:600;font-size:16px;border:1px solid var(--line);color:var(--text);background:var(--card);transition:transform .15s,border-color .15s,background .15s}
+.btn:hover{text-decoration:none;transform:translateY(-1px);border-color:#3b4a6b}
+.btn.primary{background:linear-gradient(135deg,#16a34a,#22c55e);border-color:transparent;color:#fff;box-shadow:0 10px 30px -10px rgba(34,197,94,.6)}
+.btn svg{width:20px;height:20px}
+.small{font-size:13.5px;color:var(--muted)}
+.hero-art{display:flex;justify-content:center}
+.hero-art img{width:min(420px,90%);filter:drop-shadow(0 30px 50px rgba(0,0,0,.45))}
+
+/* strip */
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:10px}
+.strip div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.strip b{display:block;font-size:20px}
+.strip span{font-size:13.5px;color:var(--muted)}
+
+section{padding:76px 0}
+section h2{font-size:clamp(28px,3.4vw,40px);margin:0 0 10px;letter-spacing:-.01em}
+section .sub{color:var(--muted);max-width:680px;margin:0 0 36px;font-size:17px}
+
+/* features */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;transition:border-color .2s,transform .2s}
+.card:hover{border-color:#33415e;transform:translateY(-2px)}
+.ico{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;margin-bottom:14px}
+.ico svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.card h3{margin:0 0 6px;font-size:17.5px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+
+/* shots */
+.shots{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+.shot{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;cursor:zoom-in}
+.shot img{width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top}
+.shot figcaption{padding:12px 16px;color:var(--muted);font-size:14.5px}
+.shot.wide{grid-column:1 / -1}
+.shot.wide img{aspect-ratio:auto}
+.lightbox{position:fixed;inset:0;background:rgba(4,7,12,.9);display:none;align-items:center;justify-content:center;z-index:50;padding:24px;cursor:zoom-out}
+.lightbox.on{display:flex}
+.lightbox img{max-height:92vh;border-radius:12px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+
+/* how */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;counter-reset:s}
+.step{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px 20px 20px}
+.step::before{counter-increment:s;content:counter(s);position:absolute;top:-14px;left:18px;width:30px;height:30px;border-radius:50%;background:var(--accent);display:grid;place-items:center;font-weight:700;font-size:14px}
+.step h3{margin:6px 0 6px;font-size:16.5px}
+.step p{margin:0;color:var(--muted);font-size:14.5px}
+.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:26px 0 8px;background:#1b2434}
+.bar i{display:block}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c)}
+
+/* faq */
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-bottom:10px}
+details[open]{border-color:#33415e}
+summary{cursor:pointer;font-weight:600;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";float:right;color:var(--muted);font-weight:400}
+details[open] summary::after{content:"–"}
+details p{color:var(--muted);margin:10px 0 0}
+
+/* download band */
+.band{background:linear-gradient(135deg,rgba(59,130,246,.16),rgba(46,213,115,.12));border:1px solid var(--line);border-radius:22px;padding:40px;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.band h2{margin:0 0 6px}
+
+footer{border-top:1px solid var(--line);padding:30px 0 40px;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+@media (max-width:900px){
+  .hero .wrap{grid-template-columns:1fr}
+  .hero-art{order:-1}
+  .hero-art img{width:min(300px,80%)}
+  .grid{grid-template-columns:1fr 1fr}
+  .steps{grid-template-columns:1fr 1fr;row-gap:28px}
+  .strip{grid-template-columns:1fr 1fr}
+  .nav nav{display:none}
+  .lang{margin-left:auto}
+}
+@media (max-width:600px){
+  .grid,.shots,.steps{grid-template-columns:1fr}
+  .shot.wide{grid-column:auto}
+  section{padding:56px 0}
+  .band{padding:26px}
+  .hero{padding-top:40px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="logo.svg" alt="">DVD 360</a>
+    <nav>
+      <a href="#features" data-en="Features">Özellikler</a>
+      <a href="#screens" data-en="Screenshots">Ekranlar</a>
+      <a href="#how" data-en="How it works">Nasıl çalışır</a>
+      <a href="#faq" data-en="FAQ">SSS</a>
+      <a href="https://github.com/OmerCarnacar/DVD_360">GitHub</a>
+    </nav>
+    <button class="lang" id="lang" type="button" aria-label="Language">EN</button>
+  </div>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <span class="pill"><b>●</b> <span data-en="Free &amp; open source · Windows">Ücretsiz ve açık kaynak · Windows</span> <span id="ver"></span></span>
+      <h1 data-en="Rescue your <span class='grad'>scratched CDs and DVDs</span>">Çizik <span class="grad">CD ve DVD'lerinizi</span> kurtarın</h1>
+      <p class="lead" data-en="DVD 360 reads damaged discs sector by sector — the parts Windows gives up on. It saves an ISO image, opens it as a virtual drive, and turns old Video CD / DVD footage into sharp MP4.">DVD 360, Windows'un "okunamıyor" dediği diskleri sektör sektör okur. Kurtardığını ISO kalıbı olarak kaydeder, sanal sürücü olarak açar ve eski Video CD / DVD görüntülerini net MP4'e çevirir.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/OmerCarnacar/DVD_360/releases/latest/download/DVD360.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+          <span data-en="Download free">Ücretsiz indir</span>
+        </a>
+        <a class="btn" href="https://github.com/OmerCarnacar/DVD_360">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
+          <span data-en="Source on GitHub">GitHub'da incele</span>
+        </a>
+      </div>
+      <p class="small" data-en="One file · no installation · no admin rights · MIT license">Tek dosya · kurulum yok · yönetici izni gerekmez · MIT lisansı</p>
+    </div>
+    <div class="hero-art"><img src="dvd360-animated.svg" alt="A disc being read from the centre outwards: green = read, red = errors"></div>
+  </div>
+  <div class="wrap full">
+    <div class="strip">
+      <div><b data-en="Sector by sector">Sektör sektör</b><span data-en="multi-pass, resumable">çok geçişli, kaldığı yerden devam</span></div>
+      <div><b data-en="10× more">10 kat daha fazla</b><span data-en="data from scratches with automatic slow-down">otomatik yavaşlamayla çizikten veri</span></div>
+      <div><b>720p / 1080p</b><span data-en="MP4 from old VCD / DVD">eski VCD / DVD'den MP4</span></div>
+      <div><b>MP3 · FLAC · WAV</b><span data-en="songs from audio CDs">ses CD'lerinden şarkılar</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2 data-en="Everything a damaged disc needs">Hasarlı bir diskin ihtiyacı olan her şey</h2>
+    <p class="sub" data-en="Built for the discs that matter: family videos, photos and music that only exist on one scratched copy.">Önemli diskler için: tek bir çizik kopyada kalmış aile videoları, fotoğraflar ve müzikler.</p>
+    <div class="grid">
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#3b82f6,#5ec8ff)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/></svg></div>
+        <h3 data-en="Sector-by-sector rescue">Sektör sektör kurtarma</h3>
+        <p data-en="Direct SCSI reads with timeouts and checksum (EDC) checks. Fast pass first, damaged areas last, each bad sector retried on its own. Never freezes.">Sürücüye doğrudan, zaman aşımlı ve sağlama toplamı (EDC) kontrollü okuma. Önce kolay yerler, en son hasarlı yerler; her bozuk sektör ayrı ayrı denenir. Asla donmaz.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#16a34a,#2ed573)"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 8-8"/><path d="M4 4v5h5"/></svg></div>
+        <h3 data-en="Resume any time">Kaldığı yerden devam</h3>
+        <p data-en="A sector map remembers what was read. Clean the disc or try another drive: only the missing parts are read again.">Sektör haritası okunanları hatırlar. Diski temizleyin ya da başka bir sürücü deneyin; yalnızca eksik yerler yeniden okunur.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#8b5cf6,#a78bfa)"><svg viewBox="0 0 24 24"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg></div>
+        <h3 data-en="Read voting &amp; auto slow-down">Okuma oylaması ve otomatik yavaşlama</h3>
+        <p data-en="Video CD sectors that come back slightly wrong are read several times and repaired byte by byte. When errors pile up the drive drops to 4×.">Hafif hatalı gelen Video CD sektörleri birkaç kez okunur, bayt bayt onarılır. Hatalar artınca sürücü kendiliğinden 4x'e iner.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#f59e0b,#fbbf24)"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 2 2 4-4"/></svg></div>
+        <h3 data-en="Pick files or folders">Dosya veya klasör seçerek</h3>
+        <p data-en="Rescue only what you need — one video, a photo folder, or just videos and music — without waiting for the whole disc.">Tüm diski beklemeden yalnızca gerekeni kurtarın: tek bir video, bir fotoğraf klasörü ya da sadece video ve müzikler.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#ec4899,#f472b6)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg></div>
+        <h3 data-en="Preview before saving">Kaydetmeden önizleme</h3>
+        <p data-en="Play videos with a film strip, music with a waveform, view photos and text — straight from the disc or the rescued image.">Videoları kare şeridiyle, müzikleri ses dalgasıyla oynatın; fotoğraf ve metinleri görün. Doğrudan diskten veya kurtarılan kalıptan.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#0ea5e9,#38bdf8)"><svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></div>
+        <h3 data-en="MP4 in 720p / 1080p">720p / 1080p MP4</h3>
+        <p data-en="Deinterlace, denoise, upscale and sharpen old footage with FFmpeg. Damaged videos still convert. Or keep only the sound as MP3.">Eski görüntüde taramalı satırlar giderilir, parazit azaltılır, büyütülüp keskinleştirilir. Hasarlı videolar da çevrilir. İsterseniz yalnızca ses MP3 olur.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#14b8a6,#2dd4bf)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></div>
+        <h3 data-en="ISO image &amp; virtual drive">ISO kalıbı ve sanal sürücü</h3>
+        <p data-en="Data discs are copied sector for sector; Video CDs get a complete rebuilt ISO. Open it as a virtual drive in one click.">Veri diskleri birebir kopyalanır, Video CD'ler için tüm dosyaları içeren yeni bir ISO kurulur. Tek tıkla sanal sürücü olarak açın.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#d97706,#f59e0b)"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+        <h3 data-en="Audio CDs">Ses CD'leri</h3>
+        <p data-en="Every track as MP3, FLAC or WAV. Tracks show up as files with length and damage, ready to preview.">Her şarkı MP3, FLAC veya WAV olarak. Parçalar süresi ve hasar durumuyla dosya gibi görünür, önizlenebilir.</p></div>
+      <div class="card"><div class="ico" style="background:linear-gradient(135deg,#ef4444,#f87171)"><svg viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></div>
+        <h3 data-en="Made for long jobs">Uzun işler için</h3>
+        <p data-en="One-click rescue, a notification when done, eject the disc, sleep or shut down (with a countdown you can cancel), HTML damage report.">Tek tıkla kurtarma, bitince bildirim, diski çıkarma, uyku veya kapatma (iptal edilebilir geri sayımla), HTML hasar raporu.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="screens" style="background:var(--bg2)">
+  <div class="wrap">
+    <h2 data-en="See what's on the disc — and how damaged it is">Diskte ne var, ne kadar hasarlı — bir bakışta</h2>
+    <p class="sub" data-en="Green is read, red is damaged, grey is still to read: drawn where each sector physically sits on the disc.">Yeşil okundu, kırmızı hasarlı, gri henüz okunmadı; her sektör diskte gerçekte bulunduğu yerde çizilir.</p>
+    <div class="shots">
+      <figure class="shot wide" style="margin:0"><img src="screenshots/01-kurtarma.png" alt="Rescue screen" loading="lazy"><figcaption data-en="Rescue screen: separate fill and error rings, three-colour progress bar, automatic read speed, when-done actions.">Kurtarma ekranı: ayrı doluluk ve hata halkaları, üç renkli ilerleme çubuğu, otomatik okuma hızı, bitince yapılacaklar.</figcaption></figure>
+      <figure class="shot" style="margin:0"><img src="screenshots/07-kartlar.png" alt="Card view" loading="lazy"><figcaption data-en="Contents as cards: write date, time and how many days ago, fill bar and status.">İçerik kartları: yazılma tarihi, saati, kaç gün önce yazıldığı, doluluk çubuğu ve durum.</figcaption></figure>
+      <figure class="shot" style="margin:0"><img src="screenshots/02-icerik.png" alt="Contents list" loading="lazy"><figcaption data-en="Filters, search and per-file status; the picked file lights up on the disc.">Filtreler, arama ve dosya başına durum; seçilen dosya diskte parlar.</figcaption></figure>
+      <figure class="shot" style="margin:0"><img src="screenshots/05-onizleme-video.png" alt="Video preview" loading="lazy"><figcaption data-en="Video preview with a clickable film strip.">Tıklanabilir kare şeridiyle video önizleme.</figcaption></figure>
+      <figure class="shot" style="margin:0"><img src="screenshots/06-onizleme-muzik.png" alt="Music preview" loading="lazy"><figcaption data-en="Music preview: the waveform fills as it plays.">Müzik önizleme: çalarken ses dalgası dolar.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2 data-en="How sector-by-sector rescue works">Sektör sektör kurtarma nasıl çalışır</h2>
+    <p class="sub" data-en="A disc is tens of thousands of 2 KB pieces. If Windows cannot read one piece of a file, you lose the whole file. DVD 360 reads every piece on its own, marks the bad ones, moves on, and comes back.">Bir disk, 2 KB'lık on binlerce küçük parçadan oluşur. Windows bir dosyanın tek bir parçasını okuyamazsa dosyanın tamamını kaybedersiniz. DVD 360 her parçayı ayrı okur, bozukları işaretler, geçer ve sonra geri döner.</p>
+    <div class="steps">
+      <div class="step"><h3 data-en="Fast pass">Hızlı geçiş</h3><p data-en="Everything that reads easily, in big blocks. Damaged areas are jumped over.">Kolay okunan her yer, büyük bloklarla. Hasarlı bölgelerin üzerinden atlanır.</p></div>
+      <div class="step"><h3 data-en="Jumped areas">Atlanan bölgeler</h3><p data-en="Back to the skipped parts, with automatic slow-down when errors pile up.">Atlanan yerlere dönülür; hatalar artınca hız kendiliğinden düşer.</p></div>
+      <div class="step"><h3 data-en="Sector by sector">Sektör sektör</h3><p data-en="Each failed sector alone, several times, after reading a far good sector so the drive cache can't fool it.">Her başarısız sektör tek başına, defalarca; araya uzak sağlam bir sektör okunur ki sürücü önbelleği yanıltmasın.</p></div>
+      <div class="step"><h3 data-en="Vote &amp; save">Oylama ve kayıt</h3><p data-en="Copies that are slightly wrong are voted byte by byte; the result is accepted only if its checksum matches.">Hafif hatalı kopyalar bayt bayt oylanır; sonuç ancak sağlama toplamı tutarsa kabul edilir.</p></div>
+    </div>
+    <div class="bar" aria-hidden="true"><i style="width:62%;background:var(--ok)"></i><i style="width:10%;background:var(--err)"></i><i style="width:28%;background:#c9d1dc"></i></div>
+    <div class="legend"><span style="--c:var(--ok)" data-en="read">dolu (okundu)</span><span style="--c:var(--err)" data-en="errors">hatalı</span><span style="--c:#c9d1dc" data-en="still to read">henüz okunmadı</span></div>
+  </div>
+</section>
+
+<section id="faq" style="background:var(--bg2)">
+  <div class="wrap" style="max-width:860px">
+    <h2 data-en="Questions">Sık sorulanlar</h2>
+    <p class="sub"></p>
+    <details><summary data-en="Is it really free?">Gerçekten ücretsiz mi?</summary><p data-en="Yes. DVD 360 is open source under the MIT license: use it, share it, change it.">Evet. DVD 360, MIT lisanslı açık kaynak bir yazılımdır: kullanın, paylaşın, değiştirin.</p></details>
+    <details><summary data-en="Do I need to install anything?">Bir şey kurmam gerekiyor mu?</summary><p data-en="No. Download DVD360.exe and run it. It needs no admin rights. Video conversion uses the free FFmpeg, which the app downloads with one click when you first need it.">Hayır. DVD360.exe'yi indirip çalıştırın; yönetici izni gerekmez. Video çevirme ücretsiz FFmpeg'i kullanır; ilk gerektiğinde uygulama tek tıkla indirir.</p></details>
+    <details><summary data-en="Windows says the file is from an unknown publisher.">Windows "tanınmayan yayımcı" uyarısı veriyor.</summary><p data-en="The program is not code-signed yet. Click &quot;More info&quot; → &quot;Run anyway&quot;. The full source code is on GitHub and every release is built by GitHub Actions.">Program henüz dijital olarak imzalı değil. "Ek bilgi" → "Yine de çalıştır" deyin. Kaynak kodun tamamı GitHub'da ve her sürüm GitHub Actions tarafından derleniyor.</p></details>
+    <details><summary data-en="My disc still has bad sectors. What now?">Diskimde hâlâ bozuk sektör var, ne yapayım?</summary><p data-en="Wipe the disc with a soft cloth in straight lines from the centre outwards, lower the read speed, and press &quot;Retry bad sectors&quot;. Another drive often reads what one cannot — choose the same save place and only the missing parts are read.">Diski yumuşak bir bezle ortadan dışa doğru düz çizgilerle silin, okuma hızını düşürün ve "Bozukları tekrar dene"ye basın. Başka bir sürücü çoğu zaman okuyamadığını okur; aynı kayıt yerini seçin, yalnızca eksikler okunur.</p></details>
+    <details><summary data-en="Which discs work?">Hangi diskler çalışır?</summary><p data-en="Data CDs, Video CDs, audio CDs, DVDs and Blu-ray discs in any optical drive Windows sees, including USB drives.">Veri CD'leri, Video CD'ler, ses CD'leri, DVD'ler ve Blu-ray diskler; Windows'un gördüğü her sürücüde, USB sürücüler dahil.</p></details>
+    <details><summary data-en="Does it send my files anywhere?">Dosyalarımı bir yere gönderiyor mu?</summary><p data-en="No. Everything stays on your PC. The only network use is an optional check for a new version on GitHub and, if you ask for it, downloading FFmpeg.">Hayır. Her şey bilgisayarınızda kalır. Tek ağ kullanımı GitHub'da yeni sürüm denetimi ve isterseniz FFmpeg'in indirilmesidir.</p></details>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="band">
+      <div>
+        <h2 data-en="Give that old disc another chance">O eski diske bir şans daha verin</h2>
+        <p class="muted" style="margin:0" data-en="Windows 10 and 11 · 64-bit · Turkish and English">Windows 10 ve 11 · 64 bit · Türkçe ve İngilizce</p>
+      </div>
+      <a class="btn primary" href="https://github.com/OmerCarnacar/DVD_360/releases/latest/download/DVD360.exe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+        <span data-en="Download DVD360.exe">DVD360.exe'yi indir</span>
+      </a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Ömer Çarnaçar · <a href="https://github.com/OmerCarnacar/DVD_360/blob/main/LICENSE">MIT</a></span>
+    <span><a href="https://github.com/OmerCarnacar/DVD_360/releases" data-en="All releases">Tüm sürümler</a> · <a href="https://github.com/OmerCarnacar/DVD_360/issues" data-en="Report a problem">Sorun bildir</a> · <a href="https://github.com/OmerCarnacar/DVD_360">GitHub</a></span>
+  </div>
+</footer>
+
+<div class="lightbox" id="lb"><img alt=""></div>
+
+<script>
+// language: Turkish in the markup, English in data-en; follows the browser the first time
+(function () {
+  const els = [...document.querySelectorAll('[data-en]')];
+  els.forEach(e => e.dataset.tr = e.innerHTML);
+  const btn = document.getElementById('lang');
+  function apply(lang) {
+    els.forEach(e => e.innerHTML = lang === 'en' ? e.dataset.en : e.dataset.tr);
+    document.documentElement.lang = lang;
+    btn.textContent = lang === 'en' ? 'TR' : 'EN';
+    try { localStorage.setItem('dvd360-lang', lang); } catch (_) {}
+  }
+  let saved = null;
+  try { saved = localStorage.getItem('dvd360-lang'); } catch (_) {}
+  let lang = saved || ((navigator.language || '').toLowerCase().startsWith('tr') ? 'tr' : 'en');
+  apply(lang);
+  btn.addEventListener('click', () => { lang = lang === 'en' ? 'tr' : 'en'; apply(lang); });
+
+  // latest version number from GitHub (the download links always point at the latest release)
+  fetch('https://api.github.com/repos/OmerCarnacar/DVD_360/releases/latest')
+    .then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && j.tag_name) document.getElementById('ver').textContent = '· ' + j.tag_name; })
+    .catch(() => {});
+
+  // click a screenshot to see it large
+  const lb = document.getElementById('lb'), big = lb.querySelector('img');
+  document.querySelectorAll('.shot img').forEach(img => img.addEventListener('click', () => { big.src = img.src; big.alt = img.alt; lb.classList.add('on'); }));
+  lb.addEventListener('click', () => lb.classList.remove('on'));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('on'); });
+})();
+</script>
+</body>
+</html>
