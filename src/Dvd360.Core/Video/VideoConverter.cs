@@ -31,6 +31,12 @@ public static partial class VideoConverter
 {
     public const string FfmpegDownloadUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
 
+    /// <summary>
+    /// The folder the program file is in. Not AppContext.BaseDirectory: for the single-file DVD360.exe that is the
+    /// temporary folder it unpacks itself into.
+    /// </summary>
+    public static string ProgramFolder => Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+
     /// <summary>Set by the app in portable mode, so FFmpeg lives next to the program.</summary>
     public static string? ToolsFolderOverride { get; set; }
 
@@ -41,7 +47,7 @@ public static partial class VideoConverter
     {
         var candidates = new List<string>
         {
-            Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe"),
+            Path.Combine(ProgramFolder, "ffmpeg.exe"),
             Path.Combine(ToolsFolder, "ffmpeg.exe"),
         };
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
@@ -145,6 +151,7 @@ public static partial class VideoConverter
         };
         foreach (var arg in BuildArguments(job)) psi.ArgumentList.Add(arg);
         using var p = new Process { StartInfo = psi };
+        var started = DateTime.UtcNow.AddSeconds(-2); // some file systems round times
         double duration = 0;
         var errTail = new Queue<string>();
         p.ErrorDataReceived += (_, e) =>
@@ -152,7 +159,7 @@ public static partial class VideoConverter
             if (e.Data == null) return;
             var m = DurationRegex().Match(e.Data);
             if (m.Success && duration == 0)
-                duration = TimeSpan.ParseExact(m.Groups[1].Value, @"hh\:mm\:ss\.ff", CultureInfo.InvariantCulture).TotalSeconds;
+                duration = Seconds(m);
             lock (errTail) { errTail.Enqueue(e.Data); if (errTail.Count > 15) errTail.Dequeue(); }
         };
         p.OutputDataReceived += (_, e) =>
@@ -166,6 +173,7 @@ public static partial class VideoConverter
         p.BeginOutputReadLine();
         using (ct.Register(() => { try { p.Kill(true); } catch { } }))
             await p.WaitForExitAsync(CancellationToken.None);
+        if (ct.IsCancellationRequested || p.ExitCode != 0) DeletePartial(job.Output, started); // half a video only confuses
         ct.ThrowIfCancellationRequested();
         if (p.ExitCode != 0)
         {
@@ -199,10 +207,12 @@ public static partial class VideoConverter
     {
         var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
         foreach (var arg in BuildAudioArguments(input, output, format)) psi.ArgumentList.Add(arg);
+        var started = DateTime.UtcNow.AddSeconds(-2);
         using var p = Process.Start(psi)!;
         _ = p.StandardError.ReadToEndAsync(CancellationToken.None);
         using (ct.Register(() => { try { p.Kill(true); } catch { } }))
             await p.WaitForExitAsync(CancellationToken.None);
+        if (ct.IsCancellationRequested || p.ExitCode != 0) DeletePartial(output, started);
         ct.ThrowIfCancellationRequested();
         if (p.ExitCode != 0) throw new IOException($"FFmpeg failed on {Path.GetFileName(input)} (exit code {p.ExitCode}).");
     }
@@ -236,7 +246,7 @@ public static partial class VideoConverter
     {
         var (_, err) = await RunAsync(ffmpeg, ["-hide_banner", .. InputArgs(input), "-i", input], ct);
         var m = DurationRegex().Match(err);
-        return m.Success ? TimeSpan.ParseExact(m.Groups[1].Value, @"hh\:mm\:ss\.ff", CultureInfo.InvariantCulture).TotalSeconds : 0;
+        return m.Success ? Seconds(m) : 0;
     }
 
     /// <summary>A quick, small H.264 clip that Windows can play everywhere (for the preview window).</summary>
@@ -278,7 +288,17 @@ public static partial class VideoConverter
     public static Task AudioPreviewAsync(string ffmpeg, string input, string outputMp3, CancellationToken ct) =>
         ConvertAudioAsync(ffmpeg, input, outputMp3, AudioFormat.Mp3, ct);
 
-    [GeneratedRegex(@"Duration:\s*(\d{2}:\d{2}:\d{2}\.\d{2})")]
+    /// <summary>Not a TimeSpan: broken time stamps in a damaged video can claim more than 24 hours.</summary>
+    private static double Seconds(Match m) =>
+        int.Parse(m.Groups[1].Value) * 3600.0 + int.Parse(m.Groups[2].Value) * 60 + double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+
+    /// <summary>Removes what a failed run wrote, but never a file FFmpeg did not touch (an older result, or the input itself).</summary>
+    private static void DeletePartial(string path, DateTime startedUtc)
+    {
+        try { if (File.Exists(path) && File.GetLastWriteTimeUtc(path) >= startedUtc) File.Delete(path); } catch { }
+    }
+
+    [GeneratedRegex(@"Duration:\s*(\d{2,5}):(\d{2}):(\d{2}\.\d{2})")]
     private static partial Regex DurationRegex();
 
     public static readonly string[] VideoExtensions = [".mpg", ".mpeg", ".dat", ".vob", ".m2v", ".avi", ".wmv", ".mov", ".mkv", ".mp4", ".m2ts", ".mts", ".3gp", ".flv"];

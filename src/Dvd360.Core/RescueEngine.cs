@@ -179,7 +179,7 @@ public sealed class RescueEngine
                 speedMark = _okBytesThisRun;
                 speedTimer.Restart();
             }
-            if ((DateTime.UtcNow - _lastSave).TotalSeconds >= 3) SaveMap();
+            if ((DateTime.UtcNow - _lastSave).TotalSeconds >= 3) TrySaveMap();
         }
 
         try
@@ -199,7 +199,7 @@ public sealed class RescueEngine
         {
             Stats.Elapsed = clock.Elapsed;
             Stats.BytesPerSecond = 0;
-            SaveMap();
+            SaveMapPatiently();
             _image = null;
             if (Stats.Pass != RescuePass.Done) Stats.Pass = RescuePass.Idle;
         }
@@ -398,7 +398,6 @@ public sealed class RescueEngine
 
         if (outcome == ReadOutcome.NoMedia)
         {
-            SaveMap();
             throw new NoMediaException(CoreText.L("Disk çıkarıldı veya sürücü yanıt vermiyor. Diski tekrar takıp \"Devam et\"e basın.", "The disc was removed or the drive stopped responding. Insert it again and press Continue."));
         }
 
@@ -434,6 +433,26 @@ public sealed class RescueEngine
         for (int i = 0; i < count; i++)
             if (Map[lba + i] is SectorState.Untried or SectorState.NeedsRetry) Map.Set(lba + i, failState);
         return false;
+    }
+
+    /// <summary>
+    /// Periodic save. A virus scanner, a backup program or our own contents view may hold the map for a moment:
+    /// that must not end a rescue that runs for hours, the next save is only seconds away.
+    /// </summary>
+    private void TrySaveMap()
+    {
+        try { SaveMap(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _lastSave = DateTime.UtcNow; }
+    }
+
+    /// <summary>The last save of a run: this one has to succeed, so wait a few seconds for a locked file.</summary>
+    private void SaveMapPatiently()
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { SaveMap(); return; }
+            catch (Exception ex) when (attempt < 20 && (ex is IOException or UnauthorizedAccessException)) { Thread.Sleep(250); }
+        }
     }
 
     private void SaveMap()

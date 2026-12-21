@@ -200,6 +200,9 @@ public sealed unsafe class ScsiOpticalDevice : ISectorDevice
                 case 0x06: continue;                                    // unit attention: just retry
                 case 0x02 when r.Asc == 0x3A: return ReadOutcome.NoMedia;
                 case 0x02 when r.Asc == 0x04: Thread.Sleep(500); continue; // becoming ready
+                // copy protection: the sector is there but the drive will not hand it out. Calling it "not on the
+                // disc" would show an empty file as intact.
+                case 0x05 when r.Asc == 0x6F: return ReadOutcome.MediaError;
                 case 0x05: return ReadOutcome.NotPresent;               // illegal request: LBA out of range / gap
                 case 0x00 when r.ScsiStatus == 0x08: Thread.Sleep(100); continue; // busy
                 default: return ReadOutcome.MediaError;                // 0x03 medium error, 0x04 hardware, 0x0B aborted

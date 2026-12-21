@@ -47,7 +47,18 @@ public partial class MainWindow : Window
     private int _treeTick;
 
     /// <summary>The freshest knowledge of which sectors are good: running rescue, opened image, or earlier rescue.</summary>
-    private SectorMap? StatusMap => _engine?.Map ?? (_fs?.Source is DiscImage img ? img.Map : _previewMap);
+    private SectorMap? StatusMap => _fs?.Source is DiscImage img && (_engine == null || !ContentsAreOfDisc) ? img.Map : _engine?.Map ?? _previewMap;
+
+    private bool _starting;      // the drive is being opened for a rescue: a second click must not start another one
+    private bool _imageByUser;   // the shown image was opened by hand, so a newly inserted disc does not replace it
+
+    private static bool SameDisc(DiscInfo a, DiscInfo b) =>
+        a.TotalSectors == b.TotalSectors && a.SectorSize == b.SectorSize
+        // without its .json an image only knows its file name, which says nothing about the disc
+        && (a.DriveLetter.Length == 0 || b.DriveLetter.Length == 0 || a.VolumeLabel.Length == 0 || b.VolumeLabel.Length == 0 || a.VolumeLabel == b.VolumeLabel);
+
+    /// <summary>False when the Contents tab shows an image of some other disc: its sector numbers mean nothing for the inserted one.</summary>
+    private bool ContentsAreOfDisc => _fs != null && _disc != null && (_fs.Source is LiveDiscSource || SameDisc(_fs.Source.Info, _disc));
 
     // ---- video
     private readonly ObservableCollection<VideoItem> _videos = new();
@@ -82,7 +93,7 @@ public partial class MainWindow : Window
             var arg = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => ImageExtensions.Contains(Path.GetExtension(a).ToLowerInvariant()) && File.Exists(a));
             if (arg != null)
             {
-                LoadImage(arg);
+                LoadImage(arg, byUser: true);
                 Tabs.SelectedIndex = 1;
                 // "--preview <path in image>": open that file in the preview window right away
                 var args = Environment.GetCommandLineArgs();
@@ -129,6 +140,7 @@ public partial class MainWindow : Window
 
     private void RefreshDrives()
     {
+        if (_engine != null || _starting) return; // plugging in a USB stick must not disturb a running rescue
         var drives = ScsiOpticalDevice.ListDrives();
         string? keep = _driveLetter;
         DriveBox.SelectionChanged -= DriveBox_SelectionChanged;
@@ -137,6 +149,8 @@ public partial class MainWindow : Window
         DriveBox.SelectionChanged += DriveBox_SelectionChanged;
         if (drives.Count == 0)
         {
+            _detectVersion++;
+            OnDiscGone(); // also when a USB drive was unplugged with its disc
             _driveLetter = null;
             DiscStatus.Text = Loc.T("NoDrive");
             Disc.SetMode(DiscViewMode.Empty, Loc.T("NoDrive"));
@@ -151,11 +165,15 @@ public partial class MainWindow : Window
         if (DriveBox.SelectedItem is string s) { _driveLetter = s[..1]; _ = DetectDiscAsync(); }
     }
 
-    private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshDrives();
+    private void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_contentBusy) _imageByUser = false; // asks for the inserted disc: an image of another one may go
+        RefreshDrives();
+    }
 
     private async Task DetectDiscAsync()
     {
-        if (_engine != null || _driveLetter == null) return; // never disturb a running rescue
+        if (_engine != null || _starting || _driveLetter == null) return; // never disturb a running rescue
         int version = ++_detectVersion;
         string letter = _driveLetter;
         Disc.SetMode(DiscViewMode.Detecting, Loc.T("Detecting"));
@@ -186,10 +204,12 @@ public partial class MainWindow : Window
             DiscStatus.Text = ex.Message;
             return;
         }
-        if (version != _detectVersion || _engine != null) { dev.Dispose(); return; }
+        if (version != _detectVersion || _engine != null || _starting) { dev.Dispose(); return; }
 
         _disc = dev.Info;
         _liveDevice = dev;
+        _scopeRanges = null; // picked on the disc that was here before
+        if (_image != null && !_imageByUser && !_contentBusy && !SameDisc(_image.Info, _disc)) CloseImage(); // the previous disc's rescue
         DiscStatus.Text = "✔ " + Loc.T("DiscDetected");
         DiscStatus.Foreground = (System.Windows.Media.Brush)FindResource("OkBrush");
         InfoMedia.Text = _disc.MediaType + (fs?.HasForm2Files == true ? "  (Video CD)" : "");
@@ -304,7 +324,7 @@ public partial class MainWindow : Window
         if (_engine != null) return;
         string? path = TargetPath();
         bool resume = path != null && File.Exists(path) && File.Exists(path + ".map");
-        StartButton.Content = ModeSelected.IsChecked == true ? Loc.T("RescueSelected") : ModeMedia.IsChecked == true ? Loc.T("RescueMediaButton") : Loc.T(resume ? "Continue" : "Start");
+        SetStartLabel(resume);
         RetryButton.IsEnabled = false;
         SpaceText.Text = "";
         if (path == null) return;
@@ -367,12 +387,14 @@ public partial class MainWindow : Window
     private void Mode_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
-        StartButton.Content = ModeSelected.IsChecked == true ? Loc.T("RescueSelected") : ModeMedia.IsChecked == true ? Loc.T("RescueMediaButton")
-            : Loc.T(StartButton.Content as string == Loc.T("Continue") ? "Continue" : "Start");
+        SetStartLabel(StartButton.Content as string == Loc.T("Continue"));
         if (ModeMedia.IsChecked == true) Disc.SetHighlight(MediaRanges(includeMetadata: false));
-        if (ModeWhole.IsChecked == true) { Disc.SetHighlight([]); UpdateTarget(); }
+        if (ModeWhole.IsChecked == true) { _scopeRanges = null; Disc.SetHighlight([]); UpdateTarget(); }
         UpdateSelectionText();
     }
+
+    private void SetStartLabel(bool resume) =>
+        StartButton.Content = Loc.T(ModeSelected.IsChecked == true ? "RescueSelected" : ModeMedia.IsChecked == true ? "RescueMediaButton" : resume ? "Continue" : "Start");
 
     private void PickInContents_Click(object sender, RoutedEventArgs e)
     {
@@ -436,7 +458,7 @@ public partial class MainWindow : Window
 
     private async Task<bool> RunRescueAsync(bool retryBad, List<(long Start, long Count)>? ranges = null)
     {
-        if (_engine != null) return false;
+        if (_engine != null || _starting) return false;
         if (_driveLetter == null || _disc == null) { Warn(Loc.T("InsertDisc")); return false; }
         string? path = TargetPath();
         if (path == null) { Warn(Loc.T("ChooseFolderFirst")); return false; }
@@ -463,6 +485,8 @@ public partial class MainWindow : Window
         if (_fs?.Source is DiscImage img && string.Equals(img.Path, path, StringComparison.OrdinalIgnoreCase)) { CloseImage(); ShowContent(null, "", null); }
 
         ScsiOpticalDevice? dev = null;
+        _starting = true;
+        StartButton.IsEnabled = false;
         try
         {
             string letter = _driveLetter;
@@ -479,10 +503,13 @@ public partial class MainWindow : Window
         {
             dev?.Dispose();
             _engine = null;
+            _starting = false;
+            StartButton.IsEnabled = true;
             Warn(ex.Message);
             _ = DetectDiscAsync();
             return false;
         }
+        _starting = false;
 
         var engine = _engine;
         _scopeRanges = ranges;
@@ -528,14 +555,14 @@ public partial class MainWindow : Window
             Disc.SetMode(DiscViewMode.Idle, _disc?.VolumeLabel ?? "");
             Disc.Render(engine.Map, engine.Stats.CurrentLba);
             RetryButton.IsEnabled = engine.BadSectors > 0;
-            StartButton.Content = Loc.T(complete ? "Start" : "Continue");
+            SetStartLabel(!complete);
             if (error) Warn(finalMessage!);
             return ok;
         }
         Disc.SetMode(complete ? DiscViewMode.Done : DiscViewMode.Idle, _disc?.VolumeLabel ?? "");
         Disc.Render(engine.Map, engine.Stats.CurrentLba);
         RetryButton.IsEnabled = engine.BadSectors > 0;
-        StartButton.Content = Loc.T(complete ? "Start" : "Continue");
+        SetStartLabel(!complete);
         if (complete)
         {
             LoadImage(path);
@@ -547,8 +574,8 @@ public partial class MainWindow : Window
             }
         }
         if (ok) WriteReport(path, engine.Info, engine.Map, open: false);
+        if (error) { Warn(finalMessage); return ok; } // also in "one-click": it ends here, so say why
         if (_quiet) return ok;
-        if (error) { Warn(finalMessage); return ok; }
         if (ok) await FinishedAsync(Loc.T("RescueDoneTitle"), finalMessage!, discJob: true);
         else MessageBox.Show(this, finalMessage, "DVD 360", MessageBoxButton.OK, MessageBoxImage.Information);
         return ok;
@@ -642,9 +669,12 @@ public partial class MainWindow : Window
         double bps = stats.BytesPerSecond;
         double oneX = map.SectorSize == CdSector.RawSize ? 176400 : 1385000;
         StatSpeed.Text = bps > 0 ? $"{bps / 1048576:N1} MB/s ({bps / oneX:N1}x)" : "—";
-        StatElapsed.Text = stats.Elapsed.ToString(@"hh\:mm\:ss");
-        StatEta.Text = bps > 0 && stats.Pass == RescuePass.FastCopy ? TimeSpan.FromSeconds(pending * map.SectorSize / bps).ToString(@"hh\:mm\:ss") : "—";
+        StatElapsed.Text = Clock(stats.Elapsed);
+        StatEta.Text = bps > 0 && stats.Pass == RescuePass.FastCopy ? Clock(TimeSpan.FromSeconds(pending * map.SectorSize / bps)) : "—";
     }
+
+    /// <summary>Hours may pass 24: a badly scratched disc can take more than a day.</summary>
+    private static string Clock(TimeSpan t) => $"{(long)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}";
 
     /// <summary>Fill (read) and error area are shown separately: two numbers, a three-colour bar and two rings.</summary>
     private void ShowFillAndErrors(long ok, long errors, long unread, long useful, int sectorSize)
@@ -728,17 +758,28 @@ public partial class MainWindow : Window
         ShowWritten(fs); // after the summary text, which it appends to
     }
 
-    private void LoadImage(string path)
+    private void LoadImage(string path, bool byUser = false)
     {
         try
         {
             CloseImage();
+            _imageByUser = byUser;
             _image = DiscImage.Open(path);
             _fs = OpenFileSystem(_image, out string err);
             ShowContent(_fs, Loc.T("SourceImage", Path.GetFileName(path)), _fs == null ? err : null);
-            if (_image.Map != null && _engine == null && _liveDevice == null) Disc.Render(_image.Map, 0);
+            if (_engine == null && _liveDevice == null)
+            {
+                // with no disc in the drive the picture shows this image: sector numbers must map onto it
+                Disc.TotalSectors = _image.SectorCount;
+                if (_image.Map != null) Disc.Render(_image.Map, 0);
+            }
         }
-        catch (Exception ex) { Warn(ex.Message); }
+        catch (Exception ex)
+        {
+            CloseImage();
+            ShowContent(null, "", null); // the old list belongs to an image that is closed now
+            Warn(ex.Message);
+        }
     }
 
     private void CloseImage()
@@ -750,11 +791,12 @@ public partial class MainWindow : Window
 
     private void OpenImage_Click(object sender, RoutedEventArgs e)
     {
+        if (_contentBusy) return; // files are being copied out of the current image
         var dlg = new OpenFileDialog { Filter = "Disc images (*.bin;*.iso)|*.bin;*.iso|All files|*.*", InitialDirectory = Directory.Exists(FolderBox.Text) ? FolderBox.Text : null };
         if (dlg.ShowDialog(this) == true)
         {
             CloseLiveContent(clearTree: true);
-            LoadImage(dlg.FileName);
+            LoadImage(dlg.FileName, byUser: true);
         }
     }
 
@@ -848,9 +890,12 @@ public partial class MainWindow : Window
         if (!RequireImage()) return;
         var img = (DiscImage)_fs!.Source;
         string iso = DefaultIsoPath(img);
-        if (!File.Exists(iso) && !await CreateIso(img, iso)) return;
         try
         {
+            // an ISO made before more of the disc was read would show the old, emptier files
+            bool stale = img.IsRawCd && File.Exists(iso) && File.GetLastWriteTimeUtc(iso) < File.GetLastWriteTimeUtc(img.Path);
+            if (stale && string.Equals(_mountedIso, iso, StringComparison.OrdinalIgnoreCase)) { await VirtualDrive.DismountAsync(iso); _mountedIso = null; }
+            if ((stale || !File.Exists(iso)) && !await CreateIso(img, iso)) return;
             ContentStatus.Text = Loc.T("Working");
             string? letter = await VirtualDrive.MountAsync(iso);
             _mountedIso = iso;
@@ -927,7 +972,7 @@ public partial class MainWindow : Window
     private List<(long Start, long Count)> MediaRanges(bool includeMetadata)
     {
         var ranges = new List<(long Start, long Count)>();
-        if (_fs != null)
+        if (_fs != null && ContentsAreOfDisc)
         {
             ranges.AddRange(_fs.Files.Where(IsMediaFile).Select(f => (f.Extent, f.SectorCount)));
             if (includeMetadata && ranges.Count > 0) ranges.AddRange(_fs.MetadataRanges());
@@ -940,7 +985,7 @@ public partial class MainWindow : Window
     {
         if (_disc == null) { Warn(Loc.T("InsertDisc")); return; }
         var ranges = MediaRanges(includeMetadata: true);
-        if (ranges.Count == 0) { Warn(Loc.T("NoMedia")); return; }
+        if (ranges.Count == 0) { Warn(Loc.T(_fs != null && !ContentsAreOfDisc ? "ContentsOtherDisc" : "NoMedia")); return; }
         AddLog(Loc.T("MediaStart", FormatBytes(ranges.Sum(r => r.Count) * _disc.SectorSize)));
         bool quiet = _quiet;
         _quiet = true;
@@ -996,14 +1041,11 @@ public partial class MainWindow : Window
                 try
                 {
                     string input = v.FilePath ?? "";
-                    var parts = v.Parts ?? (v.Entry != null ? [v.Entry] : null);
-                    if (parts != null && v.FileSystem != null)
+                    if (v.ImagePath != null)
                     {
                         v.Status = Loc.T("Preparing", "");
-                        temp = Path.Combine(outDir, "~" + Guid.NewGuid().ToString("N")[..6] + (v.Parts != null ? ".vob" : Path.GetExtension(parts[0].OutputName)));
-                        var fs = v.FileSystem; var ct = _videoCts.Token;
-                        await Task.Run(() => { using var o = File.Create(temp); foreach (var part in parts) fs.CopyFile(part, o, ct); }, ct);
-                        input = temp;
+                        var ct = _videoCts.Token;
+                        input = temp = await Task.Run(() => CopyOutOfImage(v, outDir, ct), ct);
                     }
                     string output = UniquePath(Path.Combine(outDir, IsoFileSystem.Sanitize(Path.GetFileNameWithoutExtension(v.Name)) + ".mp3"));
                     v.Status = Loc.T("Converting", "MP3");
@@ -1044,11 +1086,12 @@ public partial class MainWindow : Window
         var paths = picked.Select(f => f.FullPath).ToList();
         var fs = _fs;
 
-        // Everything already read (e.g. an opened image)? Then just copy the files out.
-        bool needDisc = !(fs.Source is DiscImage img0 && img0.Map != null && picked.All(f => img0.Map.Summarize(f.Extent, f.SectorCount) is var t && t.Pending + t.Retry == 0));
+        // Everything already read (an opened image; one without a map is complete)? Then just copy the files out.
+        bool needDisc = !(fs.Source is DiscImage img0 && (img0.Map == null || picked.All(f => img0.Map.Summarize(f.Extent, f.SectorCount) is var t && t.Pending + t.Retry == 0)));
         if (needDisc)
         {
             if (_disc == null) { Warn(Loc.T("InsertDisc")); return; }
+            if (!ContentsAreOfDisc) { Warn(Loc.T("ContentsOtherDisc")); return; }
             var ranges = picked.Select(f => (f.Extent, f.SectorCount)).Concat(fs.MetadataRanges()).ToList();
             AddLog(Loc.T("SelectedStart", picked.Count, FormatBytes(picked.Sum(f => f.DataSize))));
             Tabs.SelectedIndex = 0;
@@ -1056,7 +1099,8 @@ public partial class MainWindow : Window
             string? path = TargetPath();
             if (path == null) return;
             LoadImage(path);
-            fs = _fs!;
+            if (_fs == null) return; // LoadImage said why, or the directory could not be read
+            fs = _fs;
             Tabs.SelectedIndex = 1;
         }
 
@@ -1224,7 +1268,7 @@ public partial class MainWindow : Window
         long bytes = e.IsDirectory ? e.Descendants().Where(x => !x.IsDirectory).Sum(x => x.DataSize) : e.DataSize;
         rows.Add((Loc.T("Size"), $"{FormatBytes(bytes)}  ({bytes:N0} B)", null));
         if (e.IsDirectory) rows.Add((Loc.T("DetFiles"), $"{e.Descendants().Count(x => !x.IsDirectory):N0}", null));
-        if (e.AudioTrack > 0) rows.Add((Loc.T("DetLength"), TimeSpan.FromSeconds(e.SectorCount / 75.0).ToString(@"m\:ss"), null));
+        if (e.AudioTrack > 0) rows.Add((Loc.T("DetLength"), CoreText.Duration(TimeSpan.FromSeconds(e.SectorCount / 75.0)), null));
         if (e.Modified is { } m)
         {
             rows.Add((Loc.T("Written"), m.ToString("dd MMMM yyyy, dddd  HH:mm:ss", System.Globalization.CultureInfo.CurrentUICulture), null));
@@ -1270,10 +1314,10 @@ public partial class MainWindow : Window
     private void Disc_SectorHovered(long? lba)
     {
         if (lba == null || (_disc == null && _image == null)) { Disc.HoverContent = null; return; }
-        var file = FileAt(lba.Value);
+        var file = _disc == null || ContentsAreOfDisc ? FileAt(lba.Value) : null; // the picture shows the inserted disc
         string head = file != null ? (file.Parent?.Parent == null ? file.OutputName : file.Parent.FullPath + "\\" + file.OutputName) : Loc.T("NoFileHere");
         string state = "";
-        var map = StatusMap;
+        var map = _disc == null || ContentsAreOfDisc ? StatusMap : _engine?.Map ?? _previewMap;
         if (file != null && map != null)
         {
             var t = map.Summarize(file.Extent, file.SectorCount);
@@ -1323,7 +1367,7 @@ public partial class MainWindow : Window
 
     private void AddDiscVideos(bool switchTab)
     {
-        if (_fs == null) return;
+        if (_fs?.Source is not DiscImage image) return;
         // DVD-Video: each title is VTS_xx_1.VOB, VTS_xx_2.VOB... (VTS_xx_0 is the menu) -> one video per title
         var vobParts = new HashSet<IsoEntry>();
         var titles = _fs.Files
@@ -1336,24 +1380,49 @@ public partial class MainWindow : Window
             var parts = t.OrderBy(x => int.Parse(x.M.Groups[2].Value)).Select(x => x.File).ToList();
             vobParts.UnionWith(_fs.Files.Where(f => f.Name.StartsWith($"VTS_{t.Key}_", StringComparison.OrdinalIgnoreCase)));
             string name = Loc.T("DvdTitle", int.Parse(t.Key));
-            if (_videos.Any(v => v.Parts != null && v.Name == name)) continue;
+            var inner = parts.Select(p => p.FullPath).ToList();
+            if (_videos.Any(v => v.IsSame(image.Path, inner))) continue;
             _videos.Add(new VideoItem
             {
-                Name = name, Parts = parts, FileSystem = _fs,
+                Name = name, ImagePath = image.Path, InnerPaths = inner,
                 Detail = $"{_fs.VolumeId} — {string.Join(" + ", parts.Select(p => p.Name))} — {FormatBytes(parts.Sum(p => p.DataSize))}",
             });
         }
         foreach (var f in _fs.Files.Where(f => IsVideoFile(f) && !vobParts.Contains(f) && !f.Name.Equals("VIDEO_TS.VOB", StringComparison.OrdinalIgnoreCase)))
         {
-            if (_videos.Any(v => v.Entry == f)) continue;
-            if (_videos.Any(v => v.Entry != null && v.Name == f.OutputName && v.Detail.StartsWith(_fs.VolumeId))) continue;
+            // by image, not by name: every Video CD has an AVSEQ01 and most are called VIDEOCD
+            if (_videos.Any(v => v.IsSame(image.Path, [f.FullPath]))) continue;
             _videos.Add(new VideoItem
             {
-                Name = f.OutputName, Entry = f, FileSystem = _fs,
+                Name = f.OutputName, ImagePath = image.Path, InnerPaths = [f.FullPath],
                 Detail = $"{_fs.VolumeId} — {f.FullPath} — {FormatBytes(f.DataSize)}" + (f.BadSectors > 0 ? $" — ⚠ {f.BadSectors}" : ""),
             });
         }
         if (switchTab) Tabs.SelectedIndex = 2;
+    }
+
+    /// <summary>
+    /// Copies a video out of its image into a temporary file for FFmpeg. Opens the image for itself, with the newest
+    /// map, so it does not matter which disc or image the window shows by now.
+    /// </summary>
+    private static string CopyOutOfImage(VideoItem v, string outDir, CancellationToken ct)
+    {
+        using var img = DiscImage.Open(v.ImagePath!);
+        var fs = IsoFileSystem.TryOpen(img, out string error) ?? throw new IOException(error);
+        var parts = v.InnerPaths.Select(p => fs.Find(p) ?? throw new FileNotFoundException(p)).ToList();
+        string ext = parts.Count > 1 ? ".vob" : Path.GetExtension(parts[0].OutputName);
+        string temp = Path.Combine(outDir, "~" + Guid.NewGuid().ToString("N")[..8] + ext);
+        try
+        {
+            using var o = File.Create(temp);
+            foreach (var part in parts) fs.CopyFile(part, o, ct);
+            return temp;
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch { }
+            throw;
+        }
     }
 
     private void AddVideos_Click(object sender, RoutedEventArgs e)
@@ -1403,7 +1472,7 @@ public partial class MainWindow : Window
         var quality = (VideoQuality)QualityBox.SelectedIndex;
         bool hevc = CodecBox.SelectedIndex == 1;
         _videoCts = new CancellationTokenSource();
-        ConvertButton.IsEnabled = false;
+        ConvertButton.IsEnabled = AudioOnlyButton.IsEnabled = false;
         StopVideoButton.IsEnabled = true;
         string suffix = quality switch { VideoQuality.Hd720 => "_720p", VideoQuality.FullHd1080 => "_1080p", _ => "" };
         int ok = 0, index = 0;
@@ -1418,15 +1487,11 @@ public partial class MainWindow : Window
                 try
                 {
                     string input = v.FilePath ?? "";
-                    var parts = v.Parts ?? (v.Entry != null ? [v.Entry] : null);
-                    if (parts != null && v.FileSystem != null)
+                    if (v.ImagePath != null)
                     {
                         v.Status = Loc.T("Preparing", "");
-                        string ext = v.Parts != null ? ".vob" : Path.GetExtension(parts[0].OutputName);
-                        temp = Path.Combine(outDir, "~" + Guid.NewGuid().ToString("N")[..6] + "_" + Path.GetFileNameWithoutExtension(v.Name) + ext);
-                        var fs = v.FileSystem; var ct = _videoCts.Token;
-                        await Task.Run(() => { using var o = File.Create(temp); foreach (var part in parts) fs.CopyFile(part, o, ct); }, ct);
-                        input = temp;
+                        var ct = _videoCts.Token;
+                        input = temp = await Task.Run(() => CopyOutOfImage(v, outDir, ct), ct);
                     }
                     string output = UniquePath(Path.Combine(outDir, IsoFileSystem.Sanitize(Path.GetFileNameWithoutExtension(v.Name)) + suffix + ".mp4"));
                     v.Status = Loc.T("Converting", "");
@@ -1451,7 +1516,7 @@ public partial class MainWindow : Window
         {
             _videoCts.Dispose();
             _videoCts = null;
-            ConvertButton.IsEnabled = true;
+            ConvertButton.IsEnabled = AudioOnlyButton.IsEnabled = true;
             StopVideoButton.IsEnabled = false;
             Taskbar.ProgressState = System.Windows.Shell.TaskbarItemProgressState.None;
         }
@@ -1516,12 +1581,11 @@ public partial class MainWindow : Window
 
     private void Report_Click(object sender, RoutedEventArgs e)
     {
-        string? path = TargetPath();
-        var map = StatusMap;
-        if (path == null || map == null || !File.Exists(path)) { Warn(Loc.T("ReadFirst")); return; }
-        var info = _disc ?? (_fs?.Source as DiscImage)?.Info;
-        if (info == null) { Warn(Loc.T("ReadFirst")); return; }
-        string? html = WriteReport(path, info, map, open: true);
+        string? html;
+        // the opened image; else the inserted disc's rescue. Never one disc's map with another's file list.
+        if (_image is { Map: { } imageMap } img) html = WriteReport(img.Path, img.Info, imageMap, open: true);
+        else if (_disc != null && _previewMap != null && TargetPath() is { } path && File.Exists(path)) html = WriteReport(path, _disc, _previewMap, open: true);
+        else { Warn(Loc.T("ReadFirst")); return; }
         if (html != null) AddLog(Loc.T("ReportSaved", html));
     }
 
@@ -1582,11 +1646,11 @@ public partial class MainWindow : Window
 
     private async void OneClick_Click(object sender, RoutedEventArgs e)
     {
-        if (_engine != null || _videoCts != null) return;
+        if (_engine != null || _starting || _videoCts != null) return;
         if (_disc == null) { Warn(Loc.T("InsertDisc")); return; }
         if (MessageBox.Show(this, Loc.T("OneClickConfirm", FolderBox.Text.Trim()), "DVD 360", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return;
 
-        bool hasVideo = _fs != null && _fs.Files.Any(IsVideoFile);
+        bool hasVideo = _fs != null && ContentsAreOfDisc && _fs.Files.Any(IsVideoFile);
         if (hasVideo && VideoConverter.FindFfmpeg() == null &&
             MessageBox.Show(this, Loc.T("AskFfmpeg"), "DVD 360", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
         {
@@ -1669,10 +1733,10 @@ public partial class MainWindow : Window
         foreach (var path in paths)
         {
             string ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ImageExtensions.Contains(ext) && _engine == null)
+            if (ImageExtensions.Contains(ext) && _engine == null && !_starting && !_contentBusy)
             {
                 CloseLiveContent(clearTree: true);
-                LoadImage(path);
+                LoadImage(path, byUser: true);
                 Tabs.SelectedIndex = 1;
             }
             else if (VideoConverter.VideoExtensions.Contains(ext))

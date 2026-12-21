@@ -9,6 +9,9 @@ public static class AudioTracks
         public TimeSpan Duration => TimeSpan.FromSeconds(Sectors / 75.0);
     }
 
+    /// <summary>Sectors between the first session's last track and the next session's first (lead-out + lead-in + pregap).</summary>
+    private const int SessionGap = 11400;
+
     /// <summary>Audio tracks of a disc with their sector ranges.</summary>
     public static List<AudioTrack> Find(DiscInfo info)
     {
@@ -18,7 +21,8 @@ public static class AudioTracks
         {
             if (tracks[i].IsData) continue;
             long end = i + 1 < tracks.Count ? tracks[i + 1].StartLba : info.TotalSectors;
-            // on an Enhanced CD the data session follows after a long gap; never run past the disc
+            // on an Enhanced CD the data track is in a second session: the lead-out and lead-in before it are not music
+            if (i + 1 < tracks.Count && tracks[i + 1].IsData && end - SessionGap > tracks[i].StartLba) end -= SessionGap;
             end = Math.Min(end, info.TotalSectors);
             if (end > tracks[i].StartLba) list.Add(new AudioTrack(tracks[i].Number, tracks[i].StartLba, end));
         }

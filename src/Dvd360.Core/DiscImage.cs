@@ -63,7 +63,7 @@ public sealed class DiscImage : ISectorSource, IDisposable
     }
 
     /// <summary>True if the sector was read successfully (or there is no map to say otherwise).</summary>
-    public bool IsGood(long lba) => lba >= 0 && lba < SectorCount && (Map == null || Map[lba] == SectorState.Ok);
+    public bool IsGood(long lba) => lba >= 0 && lba < SectorCount && (Map == null || lba < Map.Count && Map[lba] == SectorState.Ok);
 
     public SectorState StateOf(long lba) => Map == null ? SectorState.Ok : lba < Map.Count ? Map[lba] : SectorState.Untried;
 

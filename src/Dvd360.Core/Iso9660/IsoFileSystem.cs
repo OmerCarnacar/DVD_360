@@ -8,7 +8,7 @@ public sealed class IsoEntry
     public required bool IsDirectory { get; init; }
     public long Extent { get; init; }
     /// <summary>Size as recorded in the directory (sectors × 2048 for Mode 2 Form 2 files).</summary>
-    public long RecordedSize { get; init; }
+    public long RecordedSize { get; set; }
     public DateTime? Modified { get; init; }
     /// <summary>Video CD style file stored in 2324-byte Mode 2 Form 2 sectors.</summary>
     public bool IsForm2 { get; set; }
@@ -133,7 +133,9 @@ public sealed class IsoFileSystem
             for (long lba = start + 16; lba < start + 16 + 64 && lba < image.SectorCount; lba++)
             {
                 // The descriptor set must start exactly at start+16; if it is not there, this track has none.
-                if (!image.IsGood(lba)) { if (lba == start + 16) break; continue; }
+                // If that one sector is merely damaged, the Joliet descriptor after it may still lead to the files
+                // (on a live disc we don't wait for that: every unreadable sector costs seconds).
+                if (!image.IsGood(lba)) { if (lba == start + 16 && !image.KnowsDamage) break; continue; }
                 image.ReadUserData(lba, buf, SectorKind.Mode2Form1);
                 if (buf[1] != 'C' || buf[2] != 'D' || buf[3] != '0' || buf[4] != '0' || buf[5] != '1') { if (any || lba == start + 16) break; continue; }
                 any = true;
@@ -176,8 +178,19 @@ public sealed class IsoFileSystem
             var (dir, depth) = stack.Pop();
             if (depth > 64 || !visited.Add(dir.Extent)) continue;
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            IsoEntry? last = null;
+            DirRecord lastRec = default;
             foreach (var rec in ReadDirectory(dir.Extent, dir.RecordedSize, IsJoliet))
             {
+                // A file over 4 GB is several records with the same name, all but the last flagged "more follow".
+                // When its pieces lie one after another, it is one file (the usual layout); otherwise keep the pieces.
+                if (last != null && lastRec.MoreExtents && !rec.IsDir && string.Equals(rec.Name, lastRec.Name, StringComparison.OrdinalIgnoreCase)
+                    && last.RecordedSize % 2048 == 0 && rec.Extent == last.Extent + last.RecordedSize / 2048)
+                {
+                    last.RecordedSize += rec.Size;
+                    lastRec = rec;
+                    continue;
+                }
                 string name = UniqueName(Sanitize(rec.Name), names);
                 var e = new IsoEntry
                 {
@@ -185,6 +198,8 @@ public sealed class IsoFileSystem
                     Modified = rec.Date, IsForm2 = rec.Form2, Parent = dir,
                 };
                 dir.Children.Add(e);
+                last = e;
+                lastRec = rec;
                 if (e.IsDirectory) stack.Push((e, depth + 1));
             }
             dir.Children.Sort((a, b) => a.IsDirectory != b.IsDirectory ? (a.IsDirectory ? -1 : 1) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
@@ -222,7 +237,7 @@ public sealed class IsoFileSystem
         f.BadSectors = bad;
     }
 
-    private readonly record struct DirRecord(string Name, bool IsDir, long Extent, long Size, DateTime? Date, bool Form2);
+    private readonly record struct DirRecord(string Name, bool IsDir, long Extent, long Size, DateTime? Date, bool Form2, bool MoreExtents = false);
 
     private IEnumerable<DirRecord> ReadDirectory(long extent, long size, bool joliet)
     {
@@ -258,7 +273,7 @@ public sealed class IsoFileSystem
                     int su = pos + 33 + nameLen + (nameLen % 2 == 0 ? 1 : 0);
                     if (su + 14 <= pos + len && _sector[su + 6] == 'X' && _sector[su + 7] == 'A')
                         form2 = (((_sector[su + 4] << 8) | _sector[su + 5]) & 0x1000) != 0;
-                    yield return new DirRecord(name, (flags & 0x02) != 0, Le32(_sector, pos + 2), Le32(_sector, pos + 10), Date(_sector, pos + 18), form2);
+                    yield return new DirRecord(name, (flags & 0x02) != 0, Le32(_sector, pos + 2), Le32(_sector, pos + 10), Date(_sector, pos + 18), form2, (flags & 0x80) != 0);
                 }
                 pos += len;
             }
@@ -307,8 +322,13 @@ public sealed class IsoFileSystem
         var sb = new StringBuilder(name.Length);
         foreach (char c in name) sb.Append(c < 32 || invalid.Contains(c) ? '_' : c);
         string s = sb.ToString().Trim().TrimEnd('.');
-        return s.Length == 0 || s == "." || s == ".." ? "_" : s;
+        if (s.Length == 0 || s == "." || s == "..") return "_";
+        // NUL, AUX, COM1... are devices in Windows, with any extension: data written there would vanish
+        return DeviceName.IsMatch(s) ? "_" + s : s;
     }
+
+    private static readonly System.Text.RegularExpressions.Regex DeviceName =
+        new(@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\s*(\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private static string UniqueName(string name, HashSet<string> used)
     {

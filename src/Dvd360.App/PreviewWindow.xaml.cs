@@ -228,7 +228,7 @@ public partial class PreviewWindow : Window
         if (!Player.NaturalDuration.HasTimeSpan) return;
         double pos = Player.Position.TotalSeconds, len = Player.NaturalDuration.TimeSpan.TotalSeconds;
         if (!_dragging) Seek.Value = pos;
-        TimeText.Text = $"{TimeSpan.FromSeconds(pos + _clipOffset):m\\:ss} / {TimeSpan.FromSeconds(len + _clipOffset):m\\:ss}";
+        TimeText.Text = $"{Dvd360.Core.CoreText.Duration(TimeSpan.FromSeconds(pos + _clipOffset))} / {Dvd360.Core.CoreText.Duration(TimeSpan.FromSeconds(len + _clipOffset))}";
         if (AudioView.Visibility == Visibility.Visible && len > 0)
         {
             double x = WaveHost.ActualWidth * pos / len;

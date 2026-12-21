@@ -89,7 +89,7 @@ public sealed class FileNode : Observable
     public Brush TileFore => B(TileColors[Category].Fore);
 
     /// <summary>Folder shown under the name in the card list.</summary>
-    public string FolderText => Entry.AudioTrack > 0 ? "♪ " + Entry.Parent!.Name + "  •  " + Loc.T("TrackLength", TimeSpan.FromSeconds(Entry.SectorCount / 75.0))
+    public string FolderText => Entry.AudioTrack > 0 ? "♪ " + Entry.Parent!.Name + "  •  " + Loc.T("TrackLength", CoreText.Duration(TimeSpan.FromSeconds(Entry.SectorCount / 75.0)))
         : Entry.Parent?.Parent == null ? "\\" : "\\" + Entry.Parent.FullPath;
 
     public double OkWidth { get => _okWidth; private set => Set(ref _okWidth, value); }
@@ -225,10 +225,16 @@ public sealed class VideoItem : Observable
     public required string Name { get; init; }
     public required string Detail { get; init; }
     public string? FilePath { get; init; }
-    public IsoEntry? Entry { get; init; }
-    /// <summary>A DVD title is split into VTS_xx_1..n.VOB parts; they are joined into one video.</summary>
-    public List<IsoEntry>? Parts { get; init; }
-    public IsoFileSystem? FileSystem { get; init; }
+    /// <summary>
+    /// For a video inside a rescued image: the image and the path(s) in it. Deliberately not the opened image itself,
+    /// which is closed as soon as another one is shown, while a video can wait in the list for hours.
+    /// </summary>
+    public string? ImagePath { get; init; }
+    /// <summary>One file, or the VTS_xx_1..n.VOB parts of a DVD title, which are joined into one video.</summary>
+    public IReadOnlyList<string> InnerPaths { get; init; } = [];
+
+    public bool IsSame(string image, IReadOnlyList<string> inner) =>
+        string.Equals(ImagePath, image, StringComparison.OrdinalIgnoreCase) && InnerPaths.SequenceEqual(inner, StringComparer.OrdinalIgnoreCase);
     public bool Done { get; set; }
 
     public double Progress { get => _progress; set => Set(ref _progress, value); }

@@ -10,10 +10,10 @@ public sealed class AppSettings
     public string? VideoFolder { get; set; }
 
     /// <summary>Portable mode: a file named "portable.txt" next to the program keeps everything beside it (USB stick).</summary>
-    public static bool IsPortable => File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.txt"));
+    public static bool IsPortable => File.Exists(Path.Combine(Dvd360.Core.Video.VideoConverter.ProgramFolder, "portable.txt"));
 
     private static string FilePath => IsPortable
-        ? Path.Combine(AppContext.BaseDirectory, "settings.json")
+        ? Path.Combine(Dvd360.Core.Video.VideoConverter.ProgramFolder, "settings.json")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DVD360", "settings.json");
 
     public static AppSettings Load()

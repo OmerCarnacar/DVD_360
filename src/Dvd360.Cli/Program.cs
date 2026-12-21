@@ -27,6 +27,13 @@ DVD 360 — CD/DVD rescue (command line)
 """;
 
 if (args.Length == 0) { Console.WriteLine(Usage); return 1; }
+int needed = args[0].ToLowerInvariant() switch
+{
+    "info" or "list" or "eject" or "load" => 1,
+    "rescue" or "extract" or "iso" or "mkiso" or "report" or "audio" or "mp3" or "flac" or "mp4" => 2,
+    _ => 0,
+};
+if (args.Length - 1 < needed) { Console.Error.WriteLine($"Something is missing after \"{args[0]}\".\n"); Console.WriteLine(Usage); return 1; }
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); Console.WriteLine("\nStopping (progress is saved)..."); };
 
@@ -63,13 +70,13 @@ try
             engine.Log += m => Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {m}");
             if (engine.IsResume) Console.WriteLine("Continuing a previous rescue.");
             var task = Flag("--retry-bad") ? engine.RetryBadAsync(cts.Token) : engine.RunAsync(cts.Token);
-            while (!task.Wait(1000))
+            while (await Task.WhenAny(task, Task.Delay(1000)) != task) // not task.Wait: it would wrap a cancel in an AggregateException
             {
                 long total = engine.Map.Count;
                 Console.Write($"\r{engine.Stats.Pass,-15} {100.0 * engine.OkSectors / total,6:N2}% ok  bad {engine.BadSectors,6}  pending {engine.PendingSectors,8}  LBA {engine.Stats.CurrentLba,8}  {engine.Stats.BytesPerSecond / 1024,7:N0} KB/s ");
             }
             Console.WriteLine();
-            task.GetAwaiter().GetResult();
+            await task;
             return engine.BadSectors == 0 ? 0 : 2;
         }
 
@@ -164,7 +171,7 @@ catch (OperationCanceledException)
     Console.WriteLine("Stopped. Run the same command again to continue.");
     return 3;
 }
-catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or NoMediaException)
+catch (Exception ex) when (ex is FormatException or NotSupportedException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or NoMediaException)
 {
     Console.Error.WriteLine("Error: " + ex.Message);
     return 1;

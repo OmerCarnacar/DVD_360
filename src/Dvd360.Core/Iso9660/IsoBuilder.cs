@@ -417,10 +417,29 @@ public static class IsoExport
     public static Method Create(DiscImage image, IsoFileSystem? fs, string isoPath,
         IProgress<(long Done, long Total, string Name)>? progress = null, CancellationToken ct = default)
     {
+        if (!image.IsRawCd && string.Equals(Path.GetFullPath(image.Path), Path.GetFullPath(isoPath), StringComparison.OrdinalIgnoreCase))
+            return Method.Copy; // the image is that ISO already
+        // Write under another name first: a full disk or a cancel must not leave half an ISO that looks finished.
+        string part = isoPath + ".part";
+        try
+        {
+            var method = Write(image, fs, part, progress, ct);
+            File.Move(part, isoPath, overwrite: true);
+            return method;
+        }
+        catch
+        {
+            try { File.Delete(part); } catch { }
+            throw;
+        }
+    }
+
+    private static Method Write(DiscImage image, IsoFileSystem? fs, string isoPath,
+        IProgress<(long Done, long Total, string Name)>? progress, CancellationToken ct)
+    {
         if (!image.IsRawCd)
         {
-            if (!string.Equals(Path.GetFullPath(image.Path), Path.GetFullPath(isoPath), StringComparison.OrdinalIgnoreCase))
-                File.Copy(image.Path, isoPath, overwrite: true);
+            File.Copy(image.Path, isoPath, overwrite: true);
             return Method.Copy;
         }
         if (fs == null) throw new InvalidOperationException("No readable file system on this disc, so no ISO can be made. Use the .bin/.cue image instead.");

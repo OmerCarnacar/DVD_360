@@ -15,7 +15,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, a) => Log("Unhandled (domain)", a.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, a) => { Log("Unobserved task", a.Exception); a.SetObserved(); };
         if (AppSettings.IsPortable)
-            Dvd360.Core.Video.VideoConverter.ToolsFolderOverride = Path.Combine(AppContext.BaseDirectory, "ffmpeg");
+            Dvd360.Core.Video.VideoConverter.ToolsFolderOverride = Path.Combine(Dvd360.Core.Video.VideoConverter.ProgramFolder, "ffmpeg");
         base.OnStartup(e);
     }
 
