@@ -496,8 +496,7 @@ public sealed class IsoFileSystem
             ct.ThrowIfCancellationRequested();
             progress?.Report((done, total, f.FullPath));
             string path = SafeJoin(root, f, f.OutputName);
-            using (var o = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-                CopyFile(f, o, ct);
+            SaveFile(f, path, ct);
             if (f.Modified is { } m) { try { File.SetLastWriteTime(path, m); } catch { } }
             if (f.BadSectors > 0) damaged.Add(f);
             done += f.DataSize;
@@ -505,6 +504,19 @@ public sealed class IsoFileSystem
         progress?.Report((total, total, ""));
         WriteReport(Path.Combine(root, "_DVD360_rapor.txt"), files, damaged);
         return new ExtractReport(files.Count, dirs, total, damaged);
+    }
+
+    /// <summary>Copies one file out. If that is cancelled or fails, no half-written file is left that looks like a whole one.</summary>
+    public void SaveFile(IsoEntry file, string path, CancellationToken ct = default)
+    {
+        using var o = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+        try { CopyFile(file, o, ct); }
+        catch
+        {
+            o.Dispose();
+            try { File.Delete(path); } catch { }
+            throw;
+        }
     }
 
     private static IEnumerable<IsoEntry> Ancestors(IsoEntry e)

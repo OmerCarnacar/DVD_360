@@ -192,8 +192,12 @@ public sealed unsafe class ScsiOpticalDevice : ISectorDevice
             }
             if (!r.IoctlOk)
             {
-                if (r.Win32Error is 21 /* not ready */ or 1112 /* no media */) return ReadOutcome.NoMedia;
-                return ReadOutcome.MediaError; // timeouts, CRC errors, I/O device errors
+                if (DriveIsGone(r.Win32Error)) return ReadOutcome.NoMedia;
+                // Timeouts, CRC and I/O errors are usually a scratch. But when the drive itself has vanished, every
+                // remaining sector would "fail" within seconds and be written off as bad: ask whether it is still there.
+                var ready = Exec([0, 0, 0, 0, 0, 0], 0, out _);
+                if (!ready.IoctlOk && DriveIsGone(ready.Win32Error) || ready.SenseKey == 0x02 && ready.Asc == 0x3A) return ReadOutcome.NoMedia;
+                return ReadOutcome.MediaError;
             }
             switch (r.SenseKey)
             {
@@ -246,6 +250,11 @@ public sealed unsafe class ScsiOpticalDevice : ISectorDevice
     }
 
     // ---------------------------------------------------------------- pass-through plumbing
+
+    /// <summary>Win32 errors that mean "no disc" or "no drive any more" (a USB drive was unplugged), not "unreadable here".</summary>
+    internal static bool DriveIsGone(int win32Error) => win32Error is
+        21 or 1112                                  // not ready, no media in drive
+        or 2 or 6 or 55 or 433 or 1006 or 1167 or 1617; // file/handle/device gone, device removed, volume changed under the handle
 
     private readonly record struct ScsiResult(bool IoctlOk, int Win32Error, byte ScsiStatus, byte SenseKey, byte Asc, byte Ascq)
     {

@@ -286,7 +286,7 @@ public partial class PreviewWindow : Window
         try
         {
             string target = dlg.FileName;
-            await Task.Run(() => { using var o = File.Create(target); _fs.CopyFile(_node.Entry, o, _cts.Token); }, _cts.Token);
+            await Task.Run(() => _fs.SaveFile(_node.Entry, target, _cts.Token), _cts.Token);
             Note.Text = Loc.T("SavedTo", target);
         }
         catch (Exception ex) { Note.Text = ex.Message; }

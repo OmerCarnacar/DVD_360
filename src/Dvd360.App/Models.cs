@@ -94,7 +94,7 @@ public sealed class FileNode : Observable
 
     public double OkWidth { get => _okWidth; private set => Set(ref _okWidth, value); }
     public double ErrWidth { get => _errWidth; private set => Set(ref _errWidth, value); }
-    public string PctText { get => _pctText; private set => Set(ref _pctText, value); }
+    public string PctText { get => _pctText; private set { Set(ref _pctText, value); OnPropertyChanged(nameof(PctShort)); } }
     public string ChipText { get => _chipText; private set => Set(ref _chipText, value); }
     public Brush ChipBack { get => _chipBack; private set => Set(ref _chipBack, value); }
     public Brush ChipFore { get => _chipFore; private set => Set(ref _chipFore, value); }

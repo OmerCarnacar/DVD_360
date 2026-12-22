@@ -42,8 +42,9 @@ public static class AudioTracks
         {
             string path = Path.Combine(outputDir, $"Track {t.Number:00}.wav");
             progress?.Report((done, total, Path.GetFileName(path)));
-            using (var o = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+            try
             {
+                using var o = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
                 WriteWavHeader(o, t.Sectors * CdSector.RawSize);
                 for (long lba = t.StartLba; lba < t.EndLba; lba++)
                 {
@@ -52,6 +53,11 @@ public static class AudioTracks
                     else o.Write(silence);
                     done++;
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                try { File.Delete(path); } catch { } // half a song looks like a whole one
+                throw;
             }
             written.Add(path);
         }

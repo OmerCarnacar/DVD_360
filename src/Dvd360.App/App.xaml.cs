@@ -6,7 +6,9 @@ namespace Dvd360.App;
 
 public partial class App : Application
 {
-    private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DVD360", "error.log");
+    private static string LogPath => AppSettings.IsPortable
+        ? Path.Combine(Dvd360.Core.Video.VideoConverter.ProgramFolder, "error.log")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DVD360", "error.log");
 
     protected override void OnStartup(StartupEventArgs e)
     {

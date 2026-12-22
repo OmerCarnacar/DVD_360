@@ -223,7 +223,7 @@ public partial class MainWindow : Window
         Disc.TotalSectors = _disc.TotalSectors;
         string? earlier = _nameIsAuto ? FindEarlierRescue(_disc) : null;
         if (_nameIsAuto)
-            SetAutoName(earlier != null ? Path.GetFileNameWithoutExtension(earlier) : IsoFileSystem.Sanitize(label) + "_" + DateTime.Now.ToString("yyyyMMdd"));
+            SetAutoName(earlier != null ? Path.GetFileNameWithoutExtension(earlier) : RescueEngine.FreeName(FolderBox.Text.Trim(), IsoFileSystem.Sanitize(label) + "_" + DateTime.Now.ToString("yyyyMMdd"), _disc.ImageExtension));
         if (earlier != null) AddLog(Loc.T("FoundEarlier", Path.GetFileName(earlier)));
         Disc.SetMode(DiscViewMode.Idle, label);
 
@@ -323,7 +323,9 @@ public partial class MainWindow : Window
     {
         if (_engine != null) return;
         string? path = TargetPath();
-        bool resume = path != null && File.Exists(path) && File.Exists(path + ".map");
+        bool resume = path != null && File.Exists(path) && File.Exists(path + ".map")
+            // an image of another disc under this name cannot be continued with the inserted one
+            && (_disc == null || SectorMap.TryReadHeader(path + ".map") is { } h && h.Count == _disc.TotalSectors && h.SectorSize == _disc.SectorSize);
         SetStartLabel(resume);
         RetryButton.IsEnabled = false;
         SpaceText.Text = "";
@@ -458,7 +460,7 @@ public partial class MainWindow : Window
 
     private async Task<bool> RunRescueAsync(bool retryBad, List<(long Start, long Count)>? ranges = null)
     {
-        if (_engine != null || _starting) return false;
+        if (_engine != null || _starting || IsClosing) return false;
         if (_driveLetter == null || _disc == null) { Warn(Loc.T("InsertDisc")); return false; }
         string? path = TargetPath();
         if (path == null) { Warn(Loc.T("ChooseFolderFirst")); return false; }
@@ -469,7 +471,13 @@ public partial class MainWindow : Window
         {
             string q = Loc.I.English ? $"{Path.GetFileName(path)} already exists. Overwrite it?" : $"{Path.GetFileName(path)} zaten var. Üzerine yazılsın mı?";
             if (MessageBox.Show(this, q, "DVD 360", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
-            File.Delete(path);
+            try
+            {
+                // it may be the image that is open right now
+                if (_image != null && string.Equals(_image.Path, path, StringComparison.OrdinalIgnoreCase)) { CloseImage(); ShowContent(null, "", null); }
+                File.Delete(path);
+            }
+            catch (Exception ex) { Warn(ex.Message); return false; }
         }
         try
         {
@@ -547,6 +555,7 @@ public partial class MainWindow : Window
         }
 
         AddLog(finalMessage);
+        if (IsClosing) return false;
         _previewMap = engine.Map;
         RefreshTreeStatus();
         bool complete = engine.IsComplete;
@@ -652,7 +661,11 @@ public partial class MainWindow : Window
                 sOk += t.Ok; sErr += t.Bad + t.Retry; sUnread += t.Pending;
             }
             PassText.Text = Loc.T("Pass_" + engine.Stats.Pass) + "  •  " + Loc.T("SelectedOnly");
-            ShowFillAndErrors(sOk, sErr, sUnread, Math.Max(1, sOk + sErr + sUnread), engine.Map.SectorSize);
+            long sTotal = Math.Max(1, sOk + sErr + sUnread);
+            ShowFillAndErrors(sOk, sErr, sUnread, sTotal, engine.Map.SectorSize);
+            // progress and time left are those of the picked files, not of the whole disc
+            Taskbar.ProgressValue = (double)sOk / sTotal;
+            ShowEta(engine.Stats, sUnread + sErr, engine.Map.SectorSize);
         }
         Disc.Render(engine.Map, engine.Stats.CurrentLba);
         if (++_treeTick % 5 == 0) RefreshTreeStatus();
@@ -671,8 +684,11 @@ public partial class MainWindow : Window
         double oneX = map.SectorSize == CdSector.RawSize ? 176400 : 1385000;
         StatSpeed.Text = bps > 0 ? $"{bps / 1048576:N1} MB/s ({bps / oneX:N1}x)" : "—";
         StatElapsed.Text = Clock(stats.Elapsed);
-        StatEta.Text = bps > 0 && stats.Pass == RescuePass.FastCopy ? Clock(TimeSpan.FromSeconds(pending * map.SectorSize / bps)) : "—";
+        ShowEta(stats, pending, map.SectorSize);
     }
+
+    private void ShowEta(RescueStats stats, long pendingSectors, int sectorSize) =>
+        StatEta.Text = stats.BytesPerSecond is > 0 and var bps && stats.Pass == RescuePass.FastCopy ? Clock(TimeSpan.FromSeconds(pendingSectors * sectorSize / bps)) : "—";
 
     /// <summary>Hours may pass 24: a badly scratched disc can take more than a day.</summary>
     private static string Clock(TimeSpan t) => $"{(long)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}";
@@ -812,7 +828,7 @@ public partial class MainWindow : Window
 
     private async Task RunContentTask(Func<IProgress<(long Done, long Total, string Name)>, CancellationToken, string> work)
     {
-        if (_contentBusy) return;
+        if (_contentBusy || IsClosing) return;
         _contentBusy = true;
         ExtractButton.IsEnabled = IsoButton.IsEnabled = MountButton.IsEnabled = false;
         ContentProgress.Visibility = Visibility.Visible;
@@ -826,9 +842,10 @@ public partial class MainWindow : Window
         try
         {
             using var awake = new KeepAwake("DVD 360: copying files");
-            string result = await Task.Run(() => work(progress, CancellationToken.None));
+            string result = await Task.Run(() => work(progress, _closeCts.Token));
             ContentStatus.Text = result;
         }
+        catch (OperationCanceledException) { ContentStatus.Text = Loc.T("Stopped"); } // the window is closing
         catch (Exception ex)
         {
             ContentStatus.Text = ex.Message;
@@ -854,7 +871,7 @@ public partial class MainWindow : Window
             var r = fs.ExtractAll(target, p, ct);
             return Loc.T("Extracted", r.Files, r.Damaged.Count) + "  →  " + target;
         });
-        if (Directory.Exists(target)) Process.Start("explorer.exe", $"\"{target}\"");
+        if (!IsClosing && Directory.Exists(target)) Process.Start("explorer.exe", $"\"{target}\"");
     }
 
     private string DefaultIsoPath(DiscImage img) =>
@@ -948,7 +965,7 @@ public partial class MainWindow : Window
         await RunContentTask((p, ct) =>
         {
             Directory.CreateDirectory(dir);
-            using (var o = File.Create(file)) fs.CopyFile(node.Entry, o, ct);
+            fs.SaveFile(node.Entry, file, ct);
             return file;
         });
         if (File.Exists(file)) Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
@@ -1030,7 +1047,7 @@ public partial class MainWindow : Window
         var items = VideoList.SelectedItem is VideoItem sel ? [sel] : _videos.ToList();
         if (items.Count == 0) { Warn(Loc.T("NoVideosInList")); return; }
         string outDir = VideoFolderBox.Text.Trim();
-        Directory.CreateDirectory(outDir);
+        try { Directory.CreateDirectory(outDir); } catch (Exception ex) { Warn(ex.Message); return; }
         _videoCts = new CancellationTokenSource();
         AudioOnlyButton.IsEnabled = ConvertButton.IsEnabled = false;
         StopVideoButton.IsEnabled = true;
@@ -1070,7 +1087,7 @@ public partial class MainWindow : Window
             StopVideoButton.IsEnabled = false;
         }
         AddLog(Loc.T("Mp3Done", ok, outDir));
-        if (ok > 0 && Directory.Exists(outDir)) Process.Start("explorer.exe", $"\"{outDir}\"");
+        if (ok > 0 && !IsClosing && Directory.Exists(outDir)) Process.Start("explorer.exe", $"\"{outDir}\"");
     }
 
     // ---- rescue only the picked files
@@ -1467,7 +1484,7 @@ public partial class MainWindow : Window
     /// <summary>Converts every waiting video in the list. Returns how many succeeded.</summary>
     private async Task<(int Done, int Total, bool Cancelled)> ConvertVideosAsync(string outDir)
     {
-        if (_videoCts != null) return (0, 0, true);
+        if (_videoCts != null || IsClosing) return (0, 0, true);
         string? ffmpeg = VideoConverter.FindFfmpeg();
         if (ffmpeg == null) { Warn(Loc.T("FfmpegMissing")); return (0, 0, true); }
         var todo = _videos.Where(v => !v.Done).ToList();
@@ -1554,6 +1571,7 @@ public partial class MainWindow : Window
 
     private async Task FinishedAsync(string title, string message, bool discJob)
     {
+        if (IsClosing) return;
         FinishActions.Notify(title, message);
         AddLog(message);
         var power = (PowerAction)FinishBox.SelectedIndex;
@@ -1563,7 +1581,21 @@ public partial class MainWindow : Window
             CloseLiveContent(clearTree: false);
             if (await Task.Run(() => ScsiOpticalDevice.Eject(letter))) AddLog(Loc.T("Ejected"));
         }
-        if (power != PowerAction.None) FinishActions.RunPowerAction(this, power);
+        if (power != PowerAction.None)
+        {
+            if (_powerWaiting) return; // an earlier job already waits to do it
+            if (Busy)
+            {
+                // e.g. the videos are done while a disc is still being rescued: do not switch the PC off under it
+                AddLog(Loc.T("PowerLater", Loc.T("Power_" + power)));
+                _powerWaiting = true;
+                try { for (int idle = 0; idle < 3;) { await Task.Delay(1000); idle = Busy ? 0 : idle + 1; } }
+                finally { _powerWaiting = false; }
+                if (IsClosing) return;
+                power = (PowerAction)FinishBox.SelectedIndex; // may have been changed meanwhile
+            }
+            FinishActions.RunPowerAction(this, power);
+        }
         else if (!discJob || EjectBox.IsChecked != true)
             MessageBox.Show(this, message, "DVD 360", MessageBoxButton.OK, MessageBoxImage.Information);
     }
@@ -1631,19 +1663,22 @@ public partial class MainWindow : Window
         if (format != AudioFormat.Wav && ffmpeg != null)
         {
             using var awake = new KeepAwake("DVD 360: saving music");
+            _contentBusy = true; // closing the window waits for this too
             foreach (var wav in files)
             {
+                if (IsClosing) break;
                 ContentStatus.Text = Loc.T("Converting", Path.GetFileName(wav));
                 try
                 {
-                    await VideoConverter.ConvertAudioAsync(ffmpeg, wav, Path.ChangeExtension(wav, VideoConverter.Extension(format)), format, CancellationToken.None);
+                    await VideoConverter.ConvertAudioAsync(ffmpeg, wav, Path.ChangeExtension(wav, VideoConverter.Extension(format)), format, _closeCts.Token);
                     File.Delete(wav);
                 }
                 catch (Exception ex) { AddLog(ex.Message); }
             }
+            _contentBusy = false;
             ContentStatus.Text = Loc.T("AudioSaved", files.Count, folder);
         }
-        if (Directory.Exists(folder)) Process.Start("explorer.exe", $"\"{folder}\"");
+        if (!IsClosing && Directory.Exists(folder)) Process.Start("explorer.exe", $"\"{folder}\"");
         return files.Count;
     }
 
@@ -1707,6 +1742,7 @@ public partial class MainWindow : Window
                 AddLog(Loc.T("OneClickStep", 4, Loc.T("SaveAudio")));
                 songs = await ExportAudioAsync(_image, Path.Combine(baseDir, Loc.T("MusicFolder")), VideoConverter.FindFfmpeg() != null ? SelectedAudioFormat() : AudioFormat.Wav);
             }
+            if (IsClosing) return;
             var map = (_fs?.Source as DiscImage)?.Map ?? _image?.Map;
             if (map != null) WriteReport(image, info, map, open: false);
             summary = Loc.T("OneClickDone", files, videos, songs, baseDir);
@@ -1790,7 +1826,12 @@ public partial class MainWindow : Window
         ShowDiscTexts();
         UpdateSelectionText();
         UpdateTarget();
-        if (_fs != null) ShowContent(_fs, _fs.Source is LiveDiscSource ? Loc.T("SourceLive", _driveLetter ?? "?") : Loc.T("SourceImage", Path.GetFileName(((DiscImage)_fs.Source).Path)), null);
+        if (_fs != null)
+        {
+            var picked = PickedFiles().ToHashSet(); // the list is built again: keep what the user ticked
+            ShowContent(_fs, _fs.Source is LiveDiscSource ? Loc.T("SourceLive", _driveLetter ?? "?") : Loc.T("SourceImage", Path.GetFileName(((DiscImage)_fs.Source).Path)), null);
+            foreach (var n in _rootNode?.SelfAndDescendants().Where(n => picked.Contains(n.Entry)) ?? []) n.IsChecked = true;
+        }
     }
 
     private void Link_RequestNavigate(object sender, RequestNavigateEventArgs e)
@@ -1801,16 +1842,42 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_engine != null)
+        if (Busy && !_closeNow)
         {
-            string q = Loc.I.English ? "A rescue is running. Stop it and exit? (Progress is saved.)" : "Kurtarma devam ediyor. Durdurup çıkılsın mı? (İlerleme kaydedilir.)";
-            if (MessageBox.Show(this, q, "DVD 360", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) { e.Cancel = true; return; }
+            // Leaving at once would kill the job in the middle: the last progress unsaved, half-written videos and
+            // files that look complete, temporary copies of whole videos. Stop it, let it tidy up, then close.
+            e.Cancel = true;
+            if (IsClosing) return;
+            string q = _engine == null ? Loc.T("CloseBusy")
+                : Loc.I.English ? "A rescue is running. Stop it and exit? (Progress is saved.)" : "Kurtarma devam ediyor. Durdurup çıkılsın mı? (İlerleme kaydedilir.)";
+            if (MessageBox.Show(this, q, "DVD 360", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            _closeCts.Cancel();
             _rescueCts?.Cancel();
+            _videoCts?.Cancel();
+            IsEnabled = false;
+            Title = "DVD 360 — " + Loc.T("Closing");
+            _ = CloseWhenIdleAsync();
+            return;
         }
-        _videoCts?.Cancel();
         AppSettings.Save(new AppSettings { Folder = FolderBox.Text.Trim(), VideoFolder = VideoFolderBox.Text.Trim() });
         _liveDevice?.Dispose();
         _image?.Dispose();
+    }
+
+    /// <summary>Cancelled when the user closes the window while something runs; every job then stops and tidies up.</summary>
+    private readonly CancellationTokenSource _closeCts = new();
+    private bool IsClosing => _closeCts.IsCancellationRequested;
+    private bool _closeNow;
+    private bool _powerWaiting;
+    private bool Busy => _engine != null || _starting || _videoCts != null || _contentBusy;
+
+    private async Task CloseWhenIdleAsync()
+    {
+        // a read of a scratched area can take its whole timeout (20 s) before the rescue notices
+        for (int i = 0; i < 300 && Busy; i++) await Task.Delay(100);
+        await Task.Delay(100); // the job's last lines
+        _closeNow = true;
+        Close();
     }
 
     private void Warn(string message) => MessageBox.Show(this, message, "DVD 360", MessageBoxButton.OK, MessageBoxImage.Warning);

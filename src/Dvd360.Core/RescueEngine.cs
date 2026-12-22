@@ -98,6 +98,18 @@ public sealed class RescueEngine
     public long SkippedSectors => Map.CountOf(SectorState.Skipped);
     public bool IsComplete => PendingSectors == 0;
 
+    /// <summary>
+    /// A name for a new rescue that no other one in the folder uses. Discs often share a label (most Video CDs are
+    /// called VIDEOCD), and two of them may be rescued on the same day.
+    /// </summary>
+    public static string FreeName(string folder, string name, string extension)
+    {
+        string candidate = name;
+        for (int i = 2; File.Exists(Path.Combine(folder, candidate + extension)) || File.Exists(Path.Combine(folder, candidate + extension + ".map")); i++)
+            candidate = $"{name}_{i}";
+        return candidate;
+    }
+
     private SectorMap LoadOrCreateMap()
     {
         if (File.Exists(MapPath) && File.Exists(ImagePath))

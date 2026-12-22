@@ -78,13 +78,29 @@ public static partial class VideoConverter
                 if (total > 0) progress?.Report((double)done / total.Value);
             }
         }
-        using (var archive = ZipFile.OpenRead(zip))
-        {
-            foreach (var e in archive.Entries.Where(e => e.Name is "ffmpeg.exe" or "ffprobe.exe"))
-                e.ExtractToFile(Path.Combine(ToolsFolder, e.Name), overwrite: true);
-        }
+        Unpack(zip, ToolsFolder);
         File.Delete(zip);
         return Path.Combine(ToolsFolder, "ffmpeg.exe");
+    }
+
+    internal static void Unpack(string zip, string folder)
+    {
+        using var archive = ZipFile.OpenRead(zip);
+        foreach (var e in archive.Entries.Where(e => e.Name is "ffmpeg.exe" or "ffprobe.exe"))
+        {
+            // under another name until it is complete: a half-unpacked ffmpeg.exe would count as installed for ever
+            string target = Path.Combine(folder, e.Name), part = target + ".part";
+            try
+            {
+                e.ExtractToFile(part, overwrite: true);
+                File.Move(part, target, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(part); } catch { }
+                throw;
+            }
+        }
     }
 
     /// <summary>The FFmpeg filter chain for a quality level.</summary>
