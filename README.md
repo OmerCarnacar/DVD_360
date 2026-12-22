@@ -33,20 +33,22 @@ Windows bir dosyanın tek bir sektörünü bile okuyamazsa dosyanın tamamını 
 3. **Sektör sektör:** Okunamayan her sektör tek tek, defalarca denenir.
 4. **Tekrar dene:** Diski temizledikten veya başka bir sürücüye taktıktan sonra **yalnızca eksik sektörler** okunur. Okunmuş hiçbir şey tekrar okunmaz.
 
-Her okumanın bir zaman aşımı vardır, bu yüzden program hiç donmaz. Her CD sektörü kendi **EDC sağlama toplamıyla** doğrulanır. Böylece sürücünün sessizce bozuk veri verdiği durumlar da (özellikle Video CD'lerde) yakalanır.
+Her okumanın bir zaman aşımı vardır, bu yüzden program bozuk bir yerde saatlerce takılıp kalmaz. CD veri sektörleri, varsa kendi **EDC sağlama toplamıyla** doğrulanır. Böylece sürücünün sessizce bozuk veri verdiği durumlar da (özellikle Video CD'lerde) çoğunlukla yakalanır.
+
+> **Ne beklemeli?** Her disk tamamen kurtulmaz; sonuç hasara, diske ve sürücüye bağlıdır. Program şimdiye kadar en çok Video CD ile denendi. Yalnızca UDF kullanan disklerin (çoğu Blu-ray, bazı DVD'ler) kalıbı alınabilir, ama dosyaları henüz listelenemez. Kopya korumalı diskler desteklenmez.
 
 ## Özellikler
 
 - 💿 **Otomatik algılama:** Disk takıldığı anda tanınır, türü ve içeriği gösterilir.
 - 🔄 **Canlı disk animasyonu:** Disk döner, okunan bölgeler gerçek konumlarında yeşille dolar, hatalı yerler kırmızı işaretlenir. **Doluluk** (yeşil halka) ve **hatalı alan** (kırmızı halka) ayrı ayrı gösterilir.
 - 🧩 **Sektör sektör kurtarma:** İlerleme kaydedilir, istediğiniz zaman durdurup devam edebilirsiniz.
-- 📀 **ISO kalıbı:** Veri CD'leri birebir kopyalanır. Video CD'lerde tüm dosyalar eksiksiz olarak yeni bir ISO'ya yerleştirilir. Ayrıca ham `.bin/.cue` kopya da tutulur.
+- 📀 **ISO kalıbı:** Veri CD'leri birebir kopyalanır. Video CD'lerde tüm dosyalar yeni bir ISO'ya yerleştirilir (okunamayan yerler boş kalır). Ayrıca ham `.bin/.cue` kopya da tutulur.
 - 🖥️ **Sanal CD:** Tek tıkla Windows'a sürücü olarak bağlanır ve Gezgin'de açılır.
 - 👁️ **Önizleme:** Çift tıklayınca (veya Boşluk) fotoğraflar gösterilir, videolar ve müzikler uygulamanın içinde oynatılır. Videolarda kare şeridi, müziklerde ses dalgası vardır; hasarlı dosyalar da önizlenir.
 - 📅 **Yazılma tarihleri:** Her dosyanın ve diskin yazılma tarihi ve saati, ayrıca kaç gün önce yazıldığı gösterilir; tarihe ve boyuta göre sıralanabilir.
 - 🗂️ **Liste, kart ve klasör görünümleri:** Seçili dosyanın tüm ayrıntıları (tür, boyut, tarih, sektör aralığı, doluluk, hata) sol paneldeki detay kartında.
 - 📂 **İçerik görüntüleme:** Dosya ağacında her dosyanın sağlam mı, kaç sektörünün bozuk olduğu gösterilir. Çift tıklayınca dosya açılır.
-- 🎬 **Video → MP4:** Taramalı görüntü düzeltilir (bwdif), parazit azaltılır, görüntü 720p / 1080p'ye büyütülüp keskinleştirilir, H.264 veya H.265 olarak kaydedilir. Bozuk sektörlü videolar da işlenir.
+- 🎬 **Video → MP4:** Taramalı görüntü düzeltilir (bwdif), parazit azaltılır, görüntü 720p / 1080p'ye büyütülüp keskinleştirilir, H.264 veya H.265 olarak kaydedilir. Bozuk sektörlü videolar da çoğunlukla işlenir; eksik yerlerde görüntü bozulabilir.
 - ⚡ **Tek tıkla kurtarma:** Diski okur, dosyaları çıkarır, videoları MP4'e, şarkıları MP3/FLAC'a çevirir, rapor yazar; her şey tek klasörde.
 - 🎵 **Video ve müzik odaklı kurtarma:** Yalnızca video dosyalarının ve ses parçalarının sektörleri okunur.
 - 🎶 **Ses CD'leri:** Şarkılar içerik listesinde "Track 01.wav" gibi dosyalar olarak, süreleri ve hata durumlarıyla görünür; önizlenebilir, seçilip kurtarılabilir. Her şarkı ayrı **MP3, FLAC veya WAV** olarak kaydedilir. Videoların yalnızca sesi de MP3 olarak alınabilir.
@@ -130,5 +132,7 @@ DVD 360 reads scratched discs **sector by sector** through SCSI pass-through, wi
 - mount the ISO as a virtual drive;
 - browse the contents with per-file damage reports;
 - convert VCD/DVD video to deinterlaced, denoised, upscaled MP4.
+
+Not every disc can be fully rescued: it depends on the damage, the disc and the drive. So far it has been tried most on Video CDs. UDF-only discs (most Blu-rays, some DVDs) can be imaged, but their files cannot be listed yet. Copy-protected discs are not supported.
 
 Download `DVD360.exe` from Releases. No install and no admin rights needed. MIT licensed.
