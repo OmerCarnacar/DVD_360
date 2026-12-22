@@ -42,6 +42,7 @@ bool Flag(string name) => args.Contains(name);
 
 try
 {
+    using var awake = new KeepAwake("DVD 360 command line");
     switch (args[0].ToLowerInvariant())
     {
         case "drives":

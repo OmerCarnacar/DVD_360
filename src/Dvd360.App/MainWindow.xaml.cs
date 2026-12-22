@@ -524,6 +524,7 @@ public partial class MainWindow : Window
         bool error = false, ok = false;
         try
         {
+            using var awake = new KeepAwake("DVD 360: disc rescue"); // released before any message box
             await (retryBad ? engine.RetryBadAsync(_rescueCts.Token, ranges) : engine.RunAsync(_rescueCts.Token, ranges));
             ok = true;
             finalMessage = ranges != null ? Loc.T("SelectedRead")
@@ -824,6 +825,7 @@ public partial class MainWindow : Window
         });
         try
         {
+            using var awake = new KeepAwake("DVD 360: copying files");
             string result = await Task.Run(() => work(progress, CancellationToken.None));
             ContentStatus.Text = result;
         }
@@ -1035,6 +1037,7 @@ public partial class MainWindow : Window
         int ok = 0;
         try
         {
+            using var awake = new KeepAwake("DVD 360: saving sound");
             foreach (var v in items)
             {
                 string? temp = null;
@@ -1480,6 +1483,7 @@ public partial class MainWindow : Window
         Taskbar.ProgressState = System.Windows.Shell.TaskbarItemProgressState.Normal;
         try
         {
+            using var awake = new KeepAwake("DVD 360: video conversion");
             foreach (var v in todo)
             {
                 string? temp = null;
@@ -1624,6 +1628,7 @@ public partial class MainWindow : Window
         string? ffmpeg = VideoConverter.FindFfmpeg();
         if (format != AudioFormat.Wav && ffmpeg != null)
         {
+            using var awake = new KeepAwake("DVD 360: saving music");
             foreach (var wav in files)
             {
                 ContentStatus.Text = Loc.T("Converting", Path.GetFileName(wav));
