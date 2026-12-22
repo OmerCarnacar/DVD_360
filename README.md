@@ -35,7 +35,7 @@ Windows bir dosyanın tek bir sektörünü bile okuyamazsa dosyanın tamamını 
 
 Her okumanın bir zaman aşımı vardır, bu yüzden program bozuk bir yerde saatlerce takılıp kalmaz. CD veri sektörleri, varsa kendi **EDC sağlama toplamıyla** doğrulanır. Böylece sürücünün sessizce bozuk veri verdiği durumlar da (özellikle Video CD'lerde) çoğunlukla yakalanır.
 
-> **Ne beklemeli?** Her disk tamamen kurtulmaz; sonuç hasara, diske ve sürücüye bağlıdır. Program şimdiye kadar en çok Video CD ile denendi. Yalnızca UDF kullanan disklerin (çoğu Blu-ray, bazı DVD'ler) kalıbı alınabilir, ama dosyaları henüz listelenemez. Kopya korumalı diskler desteklenmez.
+> **Ne beklemeli?** Her disk tamamen kurtulmaz; sonuç hasara, diske ve sürücüye bağlıdır. Program şimdiye kadar en çok Video CD ile denendi. Kopya korumalı diskler desteklenmez.
 
 ## Özellikler
 
@@ -47,6 +47,7 @@ Her okumanın bir zaman aşımı vardır, bu yüzden program bozuk bir yerde saa
 - 👁️ **Önizleme:** Çift tıklayınca (veya Boşluk) fotoğraflar gösterilir, videolar ve müzikler uygulamanın içinde oynatılır. Videolarda kare şeridi, müziklerde ses dalgası vardır; hasarlı dosyalar da önizlenir.
 - 📅 **Yazılma tarihleri:** Her dosyanın ve diskin yazılma tarihi ve saati, ayrıca kaç gün önce yazıldığı gösterilir; tarihe ve boyuta göre sıralanabilir.
 - 🗂️ **Liste, kart ve klasör görünümleri:** Seçili dosyanın tüm ayrıntıları (tür, boyut, tarih, sektör aralığı, doluluk, hata) sol paneldeki detay kartında.
+- 🗃️ **ISO 9660, Joliet ve UDF:** DVD, Blu-ray ve paket yazılmış CD-R/RW disklerinin dosyaları da listelenir. UDF'nin yedek kayıtları sayesinde dizin alanı hasarlı disklerde de dosyalar çoğu zaman bulunur.
 - 📂 **İçerik görüntüleme:** Dosya ağacında her dosyanın sağlam mı, kaç sektörünün bozuk olduğu gösterilir. Çift tıklayınca dosya açılır.
 - 🎬 **Video → MP4:** Taramalı görüntü düzeltilir (bwdif), parazit azaltılır, görüntü 720p / 1080p'ye büyütülüp keskinleştirilir, H.264 veya H.265 olarak kaydedilir. Bozuk sektörlü videolar da çoğunlukla işlenir; eksik yerlerde görüntü bozulabilir.
 - ⚡ **Tek tıkla kurtarma:** Diski okur, dosyaları çıkarır, videoları MP4'e, şarkıları MP3/FLAC'a çevirir, rapor yazar; her şey tek klasörde.
@@ -133,6 +134,6 @@ DVD 360 reads scratched discs **sector by sector** through SCSI pass-through, wi
 - browse the contents with per-file damage reports;
 - convert VCD/DVD video to deinterlaced, denoised, upscaled MP4.
 
-Not every disc can be fully rescued: it depends on the damage, the disc and the drive. So far it has been tried most on Video CDs. UDF-only discs (most Blu-rays, some DVDs) can be imaged, but their files cannot be listed yet. Copy-protected discs are not supported.
+Not every disc can be fully rescued: it depends on the damage, the disc and the drive. So far it has been tried most on Video CDs. Files are read from ISO 9660, Joliet and UDF (1.02 to 2.50) discs. Copy-protected discs are not supported.
 
 Download `DVD360.exe` from Releases. No install and no admin rights needed. MIT licensed.

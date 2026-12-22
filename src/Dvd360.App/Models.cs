@@ -169,8 +169,8 @@ public sealed class FileNode : Observable
                 t = (t.Ok + x.Ok, t.Bad + x.Bad, t.Retry + x.Retry, t.Pending + x.Pending);
             }
         }
-        else if (map != null) t = map.Summarize(Entry.Extent, Entry.SectorCount);
-        else if (KnowsDamage) t = (Entry.SectorCount - Entry.BadSectors, Entry.BadSectors, 0, 0);
+        else if (map != null) t = map.Summarize(Entry.Ranges);
+        else if (KnowsDamage) t = (Math.Max(0, Entry.SectorCount - Entry.BadSectors), Entry.BadSectors, 0, 0);
         Totals = t;
 
         long total = t.Ok + t.Bad + t.Retry + t.Pending;
@@ -213,8 +213,8 @@ public sealed class FileNode : Observable
     /// <summary>Sector ranges this node covers on the disc (a folder covers all its files).</summary>
     public IEnumerable<(long Start, long Count)> Ranges() =>
         Entry.IsDirectory
-            ? Entry.Descendants().Where(e => !e.IsDirectory && e.SectorCount > 0).Select(e => (e.Extent, e.SectorCount))
-            : Entry.SectorCount > 0 ? [(Entry.Extent, Entry.SectorCount)] : [];
+            ? Entry.Descendants().Where(e => !e.IsDirectory).SelectMany(e => e.Ranges)
+            : Entry.Ranges;
 }
 
 public sealed class VideoItem : Observable

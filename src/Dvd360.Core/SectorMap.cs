@@ -121,6 +121,18 @@ public sealed class SectorMap
         return (ok, bad, retry, pending);
     }
 
+    /// <summary>The same for a file that lies in several places.</summary>
+    public (long Ok, long Bad, long Retry, long Pending) Summarize(IEnumerable<(long Start, long Count)> ranges)
+    {
+        (long Ok, long Bad, long Retry, long Pending) t = default;
+        foreach (var (start, count) in ranges)
+        {
+            var x = Summarize(start, count);
+            t = (t.Ok + x.Ok, t.Bad + x.Bad, t.Retry + x.Retry, t.Pending + x.Pending);
+        }
+        return t;
+    }
+
     public static SectorMap Load(string path)
     {
         using var fs = File.OpenRead(path);

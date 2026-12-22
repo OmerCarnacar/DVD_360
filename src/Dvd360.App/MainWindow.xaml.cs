@@ -43,7 +43,7 @@ public partial class MainWindow : Window
     /// <summary>The file picked in whichever view is showing (card list or folder tree).</summary>
     private FileNode? SelectedNode => (ViewTree.IsChecked == true ? FileTree.SelectedItem : ViewGrid.IsChecked == true ? FileGrid.SelectedItem : FileList.SelectedItem) as FileNode;
     private SectorMap? _previewMap;           // map of an earlier rescue of the inserted disc
-    private List<IsoEntry> _filesByExtent = new();
+    private List<(long Start, long Count, IsoEntry File)> _filesByExtent = new();
     private int _treeTick;
 
     /// <summary>The freshest knowledge of which sectors are good: running rescue, opened image, or earlier rescue.</summary>
@@ -381,7 +381,7 @@ public partial class MainWindow : Window
         var picked = PickedFiles();
         SelectionText.Text = picked.Count == 0 ? (ModeSelected.IsChecked == true ? Loc.T("NothingPicked") : "")
             : Loc.T("PickedCount", picked.Count, FormatBytes(picked.Sum(f => f.DataSize)));
-        if (ModeSelected.IsChecked == true && picked.Count > 0) Disc.SetHighlight(picked.Select(f => (f.Extent, f.SectorCount)));
+        if (ModeSelected.IsChecked == true && picked.Count > 0) Disc.SetHighlight(picked.SelectMany(f => f.Ranges));
     }
 
     private void Mode_Changed(object sender, RoutedEventArgs e)
@@ -742,7 +742,7 @@ public partial class MainWindow : Window
         _rootNode = root;
         foreach (var n in root.SelfAndDescendants())
             n.PropertyChanged += (_, a) => { if (a.PropertyName == nameof(FileNode.IsChecked)) Dispatcher.BeginInvoke(UpdateSelectionText, DispatcherPriority.Background); };
-        _filesByExtent = fs.Files.Where(f => f.SectorCount > 0).OrderBy(f => f.Extent).ToList();
+        _filesByExtent = fs.Files.SelectMany(f => f.Ranges.Select(r => (r.Start, r.Count, f))).OrderBy(x => x.Start).ToList();
         root.Refresh(StatusMap);
         FileTree.ItemsSource = root.Children;
         var flat = root.SelfAndDescendants().Where(n => !n.Entry.IsDirectory)
@@ -976,7 +976,7 @@ public partial class MainWindow : Window
         var ranges = new List<(long Start, long Count)>();
         if (_fs != null && ContentsAreOfDisc)
         {
-            ranges.AddRange(_fs.Files.Where(IsMediaFile).Select(f => (f.Extent, f.SectorCount)));
+            ranges.AddRange(_fs.Files.Where(IsMediaFile).SelectMany(f => f.Ranges));
             if (includeMetadata && ranges.Count > 0) ranges.AddRange(_fs.MetadataRanges());
         }
         if (_disc != null) ranges.AddRange(AudioTracks.Find(_disc).Select(t => (t.StartLba, t.Sectors)));
@@ -1090,12 +1090,12 @@ public partial class MainWindow : Window
         var fs = _fs;
 
         // Everything already read (an opened image; one without a map is complete)? Then just copy the files out.
-        bool needDisc = !(fs.Source is DiscImage img0 && (img0.Map == null || picked.All(f => img0.Map.Summarize(f.Extent, f.SectorCount) is var t && t.Pending + t.Retry == 0)));
+        bool needDisc = !(fs.Source is DiscImage img0 && (img0.Map == null || picked.All(f => img0.Map.Summarize(f.Ranges) is var t && t.Pending + t.Retry == 0)));
         if (needDisc)
         {
             if (_disc == null) { Warn(Loc.T("InsertDisc")); return; }
             if (!ContentsAreOfDisc) { Warn(Loc.T("ContentsOtherDisc")); return; }
-            var ranges = picked.Select(f => (f.Extent, f.SectorCount)).Concat(fs.MetadataRanges()).ToList();
+            var ranges = picked.SelectMany(f => f.Ranges).Concat(fs.MetadataRanges()).ToList();
             AddLog(Loc.T("SelectedStart", picked.Count, FormatBytes(picked.Sum(f => f.DataSize))));
             Tabs.SelectedIndex = 0;
             if (!await RunRescueAsync(retryBad: false, ranges)) return;
@@ -1278,7 +1278,9 @@ public partial class MainWindow : Window
             rows.Add((Loc.T("DetAge"), CoreText.Age(m), null));
         }
         if (!e.IsDirectory && e.SectorCount > 0)
-            rows.Add((Loc.T("DetSectors"), $"{e.SectorCount:N0}  (LBA {e.Extent:N0} – {e.Extent + e.SectorCount - 1:N0})", null));
+            rows.Add((Loc.T("DetSectors"), e.Ranges.Count == 1
+                ? $"{e.SectorCount:N0}  (LBA {e.Extent:N0} – {e.Extent + e.SectorCount - 1:N0})"
+                : $"{e.SectorCount:N0}  " + Loc.T("DetPieces", e.Ranges.Count, e.Ranges[0].Start), null));
         if (n.PctText.Length > 0)
         {
             rows.Add((Loc.T("StatOk"), $"{Pct(t.Ok)}  ({t.Ok:N0})", (System.Windows.Media.Brush)FindResource("OkBrush")));
@@ -1307,11 +1309,11 @@ public partial class MainWindow : Window
         while (lo <= hi)
         {
             int mid = (lo + hi) / 2;
-            if (_filesByExtent[mid].Extent <= lba) { found = mid; lo = mid + 1; } else hi = mid - 1;
+            if (_filesByExtent[mid].Start <= lba) { found = mid; lo = mid + 1; } else hi = mid - 1;
         }
         if (found < 0) return null;
         var f = _filesByExtent[found];
-        return lba < f.Extent + f.SectorCount ? f : null;
+        return lba < f.Start + f.Count ? f.File : null;
     }
 
     private void Disc_SectorHovered(long? lba)
@@ -1323,7 +1325,7 @@ public partial class MainWindow : Window
         var map = _disc == null || ContentsAreOfDisc ? StatusMap : _engine?.Map ?? _previewMap;
         if (file != null && map != null)
         {
-            var t = map.Summarize(file.Extent, file.SectorCount);
+            var t = map.Summarize(file.Ranges);
             long total = Math.Max(1, t.Ok + t.Bad + t.Retry + t.Pending);
             long errors = t.Bad + t.Retry;
             double pct = 100.0 * t.Ok / total;

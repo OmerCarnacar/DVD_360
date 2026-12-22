@@ -85,7 +85,7 @@ try
         {
             using var img = DiscImage.Open(args[1]);
             var fs = IsoFileSystem.TryOpen(img, out string err) ?? throw new InvalidDataException(err);
-            Console.WriteLine($"Volume: {fs.VolumeId} (Joliet: {fs.IsJoliet})");
+            Console.WriteLine($"Volume: {fs.VolumeId} ({fs.Kind})");
             foreach (var e in fs.Root.Descendants())
                 Console.WriteLine($"{(e.IsDirectory ? "<DIR>" : e.DataSize.ToString("N0")),15}  {(e.BadSectors > 0 ? $"[{e.BadSectors} bad] " : "")}{e.FullPath}{(e.IsForm2 ? "  (Mode2/Form2 video)" : "")}");
             return 0;

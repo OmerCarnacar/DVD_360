@@ -115,6 +115,7 @@ public sealed class Loc : INotifyPropertyChanged
                           "ISO saved. This is a Video CD, so every file was placed in full into a new ISO (videos as .mpg). The complete raw copy is also kept as .bin/.cue."),
         ["IsoCopy"] = ("ISO kaydedildi.", "ISO saved."),
         ["Mounted"] = ("Sanal CD bağlandı: {0}:", "Virtual CD mounted: {0}:"),
+        ["DetPieces"] = ("({0} parça, ilki LBA {1:N0})", "({0} pieces, the first at LBA {1:N0})"),
         ["NoFs"] = ("Dosya sistemi okunamadı: {0}", "File system could not be read: {0}"),
         ["Working"] = ("Çalışıyor...", "Working..."),
         ["ColName"] = ("Ad", "Name"),

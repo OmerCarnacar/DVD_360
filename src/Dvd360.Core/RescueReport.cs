@@ -87,7 +87,7 @@ td.n{text-align:right;white-space:nowrap}.legend span{margin-right:16px}.dot{dis
             var rows = new StringBuilder();
             foreach (var f in files)
             {
-                var t = map.Summarize(f.Extent, f.SectorCount);
+                var t = map.Summarize(f.Ranges);
                 long n = Math.Max(1, t.Ok + t.Bad + t.Retry + t.Pending);
                 long errors = t.Bad + t.Retry;
                 if (errors + t.Pending > 0) damaged++;

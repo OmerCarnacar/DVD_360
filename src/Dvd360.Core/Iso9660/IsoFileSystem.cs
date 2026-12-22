@@ -2,6 +2,12 @@ using System.Text;
 
 namespace Dvd360.Core.Iso9660;
 
+/// <summary>A run of a file's bytes on the disc. <see cref="Hole"/> reads as zeros by design, <see cref="Missing"/> is lost data.</summary>
+public readonly record struct FilePiece(long Lba, long Bytes)
+{
+    public const long Hole = -1, Missing = -2;
+}
+
 public sealed class IsoEntry
 {
     public required string Name { get; init; }
@@ -22,7 +28,22 @@ public sealed class IsoEntry
     public IsoEntry? Parent { get; set; }
     public List<IsoEntry> Children { get; } = new();
 
-    public long SectorCount => (RecordedSize + 2047) / 2048;
+    /// <summary>UDF files: where the data is, in order (it may be scattered). Null = one run at <see cref="Extent"/>.</summary>
+    internal IReadOnlyList<FilePiece>? Pieces { get; init; }
+    /// <summary>UDF: a small file whose data is stored inside its own file record.</summary>
+    internal byte[]? Inline { get; init; }
+    /// <summary>UDF: sectors that must be read to get the file besides its data (its record, or an unreadable part of its extent list).</summary>
+    internal IReadOnlyList<long> LostAt { get; init; } = [];
+    /// <summary>UDF: some of the data cannot be located.</summary>
+    internal bool HasLostData { get; init; }
+
+    private List<(long Start, long Count)>? _ranges;
+    /// <summary>The sectors this file occupies on the disc.</summary>
+    public IReadOnlyList<(long Start, long Count)> Ranges => _ranges ??=
+        Pieces != null ? [.. Pieces.Where(p => p.Lba >= 0).Select(p => (p.Lba, (p.Bytes + 2047) / 2048)), .. LostAt.Select(l => (l, 1L))]
+        : RecordedSize > 0 ? [(Extent, (RecordedSize + 2047) / 2048)] : [];
+
+    public long SectorCount => Pieces != null ? Ranges.Sum(r => r.Count) : (RecordedSize + 2047) / 2048;
     /// <summary>Real number of bytes when the file is extracted.</summary>
     public long DataSize => AudioTrack > 0 ? 44 + SectorCount * CdSector.RawSize : IsForm2 ? SectorCount * CdSector.Form2DataSize : RecordedSize;
     /// <summary>Name used on extraction: VCD .DAT video files become .mpg so players open them.</summary>
@@ -42,7 +63,7 @@ public sealed class IsoEntry
     }
 }
 
-/// <summary>Reads the ISO 9660 / Joliet file system of a (possibly damaged) image.</summary>
+/// <summary>The files of a (possibly damaged) disc or image, from its ISO 9660 / Joliet or UDF file system.</summary>
 public sealed class IsoFileSystem
 {
     private readonly ISectorSource _image;
@@ -59,6 +80,10 @@ public sealed class IsoFileSystem
     public IsoEntry Root { get; }
     public string VolumeId { get; }
     public bool IsJoliet { get; }
+    public bool IsUdf { get; private init; }
+    /// <summary>For display: "ISO 9660", "Joliet" or "UDF".</summary>
+    public string Kind => IsUdf ? "UDF" : IsJoliet ? "Joliet" : "ISO 9660";
+    private List<(long Start, long Count)>? _udfMetadata;
     /// <summary>Volume size in 2048-byte blocks from the primary volume descriptor.</summary>
     public long VolumeSpaceSize { get; private init; }
     /// <summary>When the disc (this session) was written, from the primary volume descriptor, in local time.</summary>
@@ -75,6 +100,11 @@ public sealed class IsoFileSystem
     public IEnumerable<(long Start, long Count)> MetadataRanges()
     {
         yield return (Math.Max(0, DescriptorLba - 16), 16 + 48); // system area + descriptors + (usually) path tables
+        if (_udfMetadata != null)
+        {
+            foreach (var r in _udfMetadata) yield return r;
+            yield break;
+        }
         yield return (Root.Extent, Root.SectorCount);
         foreach (var d in Root.Descendants().Where(e => e.IsDirectory && !e.IsVirtual)) yield return (d.Extent, d.SectorCount);
     }
@@ -117,10 +147,46 @@ public sealed class IsoFileSystem
     public IEnumerable<IsoEntry> Files => Root.Descendants().Where(e => !e.IsDirectory);
     public bool HasForm2Files => Files.Any(f => f.IsForm2);
 
-    /// <summary>Opens the file system, preferring the last session and Joliet names. Returns null if none is readable.</summary>
+    /// <summary>
+    /// Opens the file system: ISO 9660 (preferring the last session and Joliet names) or UDF. Many discs have both; UDF
+    /// is then used when it shows more files or longer names. Returns null if none is readable.
+    /// </summary>
     public static IsoFileSystem? TryOpen(ISectorSource image, out string error)
     {
         error = "";
+        var iso = TryOpenIso(image);
+        if (iso != null)
+        {
+            int files = iso.Files.Count();
+            // A complete Joliet list needs no second look. Some discs hold only a "this is a UDF disc" note in ISO 9660.
+            if (iso.IsJoliet && iso.Warnings.Count == 0 && files > 3 || iso.HasForm2Files) return iso;
+            var other = TryOpenUdf(image);
+            if (other == null) return iso;
+            int udfFiles = other.Files.Count();
+            bool dvdVideo = iso.Root.Children.Any(c => c.IsDirectory && c.Name.Equals("VIDEO_TS", StringComparison.OrdinalIgnoreCase));
+            bool betterNames = udfFiles == files && !iso.IsJoliet && !dvdVideo && other.Warnings.Count == 0;
+            return udfFiles > files || betterNames ? other : iso;
+        }
+        var udf = TryOpenUdf(image);
+        if (udf == null) error = "No readable ISO 9660 or UDF file system was found (the disc may be audio, blank, in another format, or its directory area is damaged).";
+        return udf;
+    }
+
+    private static IsoFileSystem? TryOpenUdf(ISectorSource image)
+    {
+        var udf = Udf.UdfReader.TryOpen(image);
+        if (udf == null) return null;
+        var fs = new IsoFileSystem(image, udf.Root, udf.VolumeId, joliet: false)
+        {
+            IsUdf = true, VolumeSpaceSize = image.SectorCount, DescriptorLba = 16, VolumeCreated = udf.Created, _udfMetadata = udf.MetadataRanges(),
+        };
+        fs.Warnings.AddRange(udf.Warnings);
+        foreach (var f in fs.Files) fs.FinishFile(f);
+        return fs;
+    }
+
+    private static IsoFileSystem? TryOpenIso(ISectorSource image)
+    {
         var starts = image.Info.Tracks.Where(t => t.IsData).Select(t => t.StartLba).Append(0).Distinct().OrderByDescending(x => x);
         var buf = new byte[CdSector.RawSize];
         foreach (long start in starts)
@@ -164,7 +230,6 @@ public sealed class IsoFileSystem
             foreach (var f in fs.Files) fs.FinishFile(f);
             return fs;
         }
-        error = "No readable ISO 9660 file system was found (the disc may be audio, UDF-only, or the directory area is damaged).";
         return null;
     }
 
@@ -202,9 +267,12 @@ public sealed class IsoFileSystem
                 lastRec = rec;
                 if (e.IsDirectory) stack.Push((e, depth + 1));
             }
-            dir.Children.Sort((a, b) => a.IsDirectory != b.IsDirectory ? (a.IsDirectory ? -1 : 1) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            SortChildren(dir);
         }
     }
+
+    internal static void SortChildren(IsoEntry dir) =>
+        dir.Children.Sort((a, b) => a.IsDirectory != b.IsDirectory ? (a.IsDirectory ? -1 : 1) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Joliet records often lack the XA attributes; take them from the ISO tree by extent.</summary>
     private void CopyXaFlagsFromIsoTree(long rootExtent, long rootSize)
@@ -229,12 +297,13 @@ public sealed class IsoFileSystem
     private void FinishFile(IsoEntry f)
     {
         // Fall back to the sector headers when the directory did not say.
-        if (!f.IsForm2 && _image.IsRawCd && f.SectorCount > 0 && _image.IsGood(f.Extent))
+        if (f.Pieces == null && !f.IsForm2 && _image.IsRawCd && f.SectorCount > 0 && _image.IsGood(f.Extent))
             f.IsForm2 = CdSector.GetKind(_image.ReadRaw(f.Extent)) == SectorKind.Mode2Form2;
         if (!_image.KnowsDamage) return;
         int bad = 0;
-        for (long i = 0; i < f.SectorCount; i++) if (!_image.IsGood(f.Extent + i)) bad++;
-        f.BadSectors = bad;
+        foreach (var (start, count) in f.Ranges)
+            for (long i = 0; i < count; i++) if (!_image.IsGood(start + i)) bad++;
+        f.BadSectors = bad == 0 && f.HasLostData ? 1 : bad;
     }
 
     private readonly record struct DirRecord(string Name, bool IsDir, long Extent, long Size, DateTime? Date, bool Form2, bool MoreExtents = false);
@@ -330,7 +399,7 @@ public sealed class IsoFileSystem
     private static readonly System.Text.RegularExpressions.Regex DeviceName =
         new(@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\s*(\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    private static string UniqueName(string name, HashSet<string> used)
+    internal static string UniqueName(string name, HashSet<string> used)
     {
         string candidate = name;
         for (int i = 2; !used.Add(candidate); i++)
@@ -347,6 +416,7 @@ public sealed class IsoFileSystem
     public void CopyFile(IsoEntry file, Stream output, long maxBytes, CancellationToken ct = default)
     {
         if (file.AudioTrack > 0) { CopyAudioTrack(file, output, maxBytes, ct); return; }
+        if (file.Pieces != null) { CopyPieces(file, output, maxBytes, ct); return; }
         var expected = file.IsForm2 ? SectorKind.Mode2Form2 : SectorKind.Mode2Form1;
         long remaining = Math.Min(maxBytes, file.IsForm2 ? file.DataSize : file.RecordedSize);
         var buf = new byte[CdSector.Form2DataSize];
@@ -362,6 +432,27 @@ public sealed class IsoFileSystem
             int n = (int)Math.Min(len, remaining);
             output.Write(buf, 0, n);
             remaining -= n;
+        }
+    }
+
+    private void CopyPieces(IsoEntry file, Stream output, long maxBytes, CancellationToken ct)
+    {
+        long remaining = Math.Min(maxBytes, file.RecordedSize);
+        if (file.Inline != null) { output.Write(file.Inline, 0, (int)Math.Min(file.Inline.Length, remaining)); return; }
+        var buf = new byte[CdSector.Form2DataSize];
+        var zeros = new byte[2048];
+        foreach (var p in file.Pieces!)
+        {
+            long left = Math.Min(p.Bytes, remaining);
+            remaining -= left;
+            for (long i = 0; left > 0; i++)
+            {
+                if ((i & 63) == 0) ct.ThrowIfCancellationRequested();
+                int n = (int)Math.Min(2048, left);
+                if (p.Lba >= 0) _image.ReadUserData(p.Lba + i, buf, SectorKind.Mode2Form1);
+                output.Write(p.Lba >= 0 ? buf : zeros, 0, n);
+                left -= n;
+            }
         }
     }
 

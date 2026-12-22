@@ -20,4 +20,8 @@
     <ProjectReference Include="..\..\src\Dvd360.Core\Dvd360.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Fixtures\*.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
